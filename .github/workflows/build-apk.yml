@@ -65,14 +65,26 @@ jobs:
           }
           EOF
 
-          if [ -f "android/app/build.gradle" ]; then
-            if ! grep -q "kotlin-android" android/app/build.gradle; then
-              printf '\napply plugin: "kotlin-android"\n' >> android/app/build.gradle
-            fi
-            if ! grep -q "org.jetbrains.kotlinx:kotlinx-coroutines-android" android/app/build.gradle; then
-              printf '\ndependencies {\n    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3"\n}\n' >> android/app/build.gradle
-            fi
-          fi
+          python3 -c '
+          from pathlib import Path
+          import re
+
+          app_gradle = Path("android/app/build.gradle")
+          if app_gradle.exists():
+              txt = app_gradle.read_text(encoding="utf-8")
+              if "kotlin-android" not in txt:
+                  txt += "\napply plugin: \"kotlin-android\"\n"
+              if "namespace " not in txt:
+                  txt = re.sub(
+                      r"(android\s*\{)",
+                      r"\1\n    namespace \"com.ck.trendtakibi\"",
+                      txt,
+                      count=1
+                  )
+              if "org.jetbrains.kotlinx:kotlinx-coroutines-android" not in txt:
+                  txt += "\ndependencies {\n    implementation \"org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3\"\n}\n"
+              app_gradle.write_text(txt, encoding="utf-8")
+          '
 
       - name: Arka Plan Servisi, Alarm ve Web Arayüzünü Yerleştir
         run: |
@@ -898,12 +910,6 @@ jobs:
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
 
-                  bridge?.webView?.settings?.apply {
-                      domStorageEnabled = true
-                      databaseEnabled = true
-                      javaScriptEnabled = true
-                      mediaPlaybackRequiresUserGesture = false
-                  }
                   bridge?.webView?.addJavascriptInterface(WebAppBridge(), "AndroidBridge")
 
                   requestRequiredPermissions()
