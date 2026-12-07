@@ -33,7 +33,7 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Gradle 8.9 ve AGP 8.6.0 Uyumluluğunu Ayarla
+      - name: Gradle 8.9 ve Kotlin Eklentisini Ayarla
         run: |
           mkdir -p android/gradle/wrapper
           cat << 'EOF' > android/gradle/wrapper/gradle-wrapper.properties
@@ -70,6 +70,20 @@ jobs:
               delete rootProject.buildDir
           }
           EOF
+
+          if [ -f "android/app/build.gradle" ]; then
+            if ! grep -q "kotlin-android" android/app/build.gradle; then
+              printf '\napply plugin: "kotlin-android"\n' >> android/app/build.gradle
+            fi
+            if ! grep -q "org.jetbrains.kotlinx:kotlinx-coroutines-android" android/app/build.gradle; then
+              cat << 'EOF' >> android/app/build.gradle
+
+dependencies {
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3"
+}
+EOF
+            fi
+          fi
 
       - name: Arka Plan Servisi, Alarm ve Web Arayüzünü Yerleştir
         run: |
@@ -876,3 +890,11 @@ jobs:
           package com.ck.trendtakibi
 
           import android.Manifest
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.os.PowerManager
+          import android
