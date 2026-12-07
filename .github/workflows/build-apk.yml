@@ -99,6 +99,8 @@ jobs:
 
           NL = chr(10)
           BS = chr(92)
+          BS2 = BS * 2
+          BS4 = BS * 4
           SQ = chr(39)
           DQ = chr(34)
           base = Path("android/app/src/main")
@@ -926,10 +928,10 @@ jobs:
                   val prefs = getSharedPreferences("trend_takibi_prefs", Context.MODE_PRIVATE)
                   val alarmsJson = prefs.getString("alarms_json", null)
                   if (!alarmsJson.isNullOrEmpty()) {
-                      val escaped = alarmsJson.replace(__DQ__ + __BS__ + __DQ__, __DQ__ + __BS____BS__ + __DQ__).replace(__DQ__ + __SQ__ + __DQ__, __DQ__ + __BS____SQ__ + __DQ__)
+                      val escaped = alarmsJson.replace(__DQ____BS2____DQ__, __DQ____BS4____DQ__).replace(__DQ____SQ____DQ__, __DQ____BS2____SQ____DQ__)
                       bridge?.webView?.post {
                           bridge?.webView?.evaluateJavascript(
-                              "if(window.onNativeAlarmUpdated) window.onNativeAlarmUpdated(__SQ__ + escaped + __SQ__);",
+                              "if(window.onNativeAlarmUpdated) window.onNativeAlarmUpdated(__SQ__" + escaped + "__SQ__);",
                               null
                           )
                       }
@@ -1003,7 +1005,7 @@ jobs:
                   }
               }
           }
-          """.replace("__DQ__", DQ).replace("__BS__", BS).replace("__SQ__", SQ)
+          """.replace("__DQ__", DQ).replace("__BS4__", BS4).replace("__BS2__", BS2).replace("__SQ__", SQ)
           (pkg / "MainActivity.kt").write_text(main_src, encoding="utf-8")
           '
 
