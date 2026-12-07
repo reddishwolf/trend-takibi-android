@@ -73,16 +73,16 @@ jobs:
           if app_gradle.exists():
               txt = app_gradle.read_text(encoding="utf-8")
               if "kotlin-android" not in txt:
-                  txt += "\napply plugin: \"kotlin-android\"\n"
+                  txt += chr(10) + "apply plugin: \"kotlin-android\"" + chr(10)
               if "namespace " not in txt:
                   txt = re.sub(
                       r"(android\s*\{)",
-                      r"\1\n    namespace \"com.ck.trendtakibi\"",
+                      r"\1" + chr(10) + "    namespace \"com.ck.trendtakibi\"",
                       txt,
                       count=1
                   )
               if "org.jetbrains.kotlinx:kotlinx-coroutines-android" not in txt:
-                  txt += "\ndependencies {\n    implementation \"org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3\"\n}\n"
+                  txt += chr(10) + "dependencies {" + chr(10) + "    implementation \"org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3\"" + chr(10) + "}" + chr(10)
               app_gradle.write_text(txt, encoding="utf-8")
           '
 
@@ -97,6 +97,8 @@ jobs:
           python3 -c '
           from pathlib import Path
 
+          NL = chr(10)
+          BS = chr(92)
           base = Path("android/app/src/main")
           pkg = base / "java/com/ck/trendtakibi"
           pkg.mkdir(parents=True, exist_ok=True)
@@ -423,7 +425,7 @@ jobs:
           }
           """, encoding="utf-8")
 
-          (pkg / "TrendMonitorService.kt").write_text("""package com.ck.trendtakibi
+          service_src = """package com.ck.trendtakibi
 
           import android.app.NotificationManager
           import android.app.Service
@@ -726,7 +728,7 @@ jobs:
                       saveAlarmsBackToPrefs()
                       updateServiceNotification()
                       val alarmTitle = "Fiyat Alarmı: " + triggeredList.first()
-                      val alarmBody = triggeredList.joinToString("\n")
+                      val alarmBody = triggeredList.joinToString("__JOIN_SEP__")
                       NotificationHelper.triggerLoudAlarm(this, alarmTitle, alarmBody)
                   }
               }
@@ -887,9 +889,10 @@ jobs:
                   return DecimalFormat(pattern, symbols).format(v)
               }
           }
-          """, encoding="utf-8")
+          """.replace("__JOIN_SEP__", BS + "n")
+          (pkg / "TrendMonitorService.kt").write_text(service_src, encoding="utf-8")
 
-          (pkg / "MainActivity.kt").write_text("""package com.ck.trendtakibi
+          main_src = """package com.ck.trendtakibi
 
           import android.Manifest
           import android.content.Context
@@ -921,7 +924,7 @@ jobs:
                   val prefs = getSharedPreferences("trend_takibi_prefs", Context.MODE_PRIVATE)
                   val alarmsJson = prefs.getString("alarms_json", null)
                   if (!alarmsJson.isNullOrEmpty()) {
-                      val escaped = alarmsJson.replace("\\", "\\\\").replace("'", "\\'")
+                      val escaped = alarmsJson.replace("__BS__", "__BS____BS__").replace("__SQ__", "__BS____SQ__")
                       bridge?.webView?.post {
                           bridge?.webView?.evaluateJavascript(
                               "if(window.onNativeAlarmUpdated) window.onNativeAlarmUpdated('" + escaped + "');",
@@ -998,7 +1001,8 @@ jobs:
                   }
               }
           }
-          """, encoding="utf-8")
+          """.replace("__BS__", BS).replace("__SQ__", chr(39))
+          (pkg / "MainActivity.kt").write_text(main_src, encoding="utf-8")
           '
 
       - name: Debug APK Derle
