@@ -36,13 +36,7 @@ jobs:
       - name: Gradle 8.9 ve Kotlin Eklentisini Ayarla
         run: |
           mkdir -p android/gradle/wrapper
-          cat << 'EOF' > android/gradle/wrapper/gradle-wrapper.properties
-          distributionBase=GRADLE_USER_HOME
-          distributionPath=wrapper/dists
-          distributionUrl=https\://services.gradle.org/distributions/gradle-8.9-bin.zip
-          zipStoreBase=GRADLE_USER_HOME
-          zipStorePath=wrapper/dists
-          EOF
+          printf "distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\ndistributionUrl=https\\://services.gradle.org/distributions/gradle-8.9-bin.zip\nzipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n" > android/gradle/wrapper/gradle-wrapper.properties
 
           cat << 'EOF' > android/build.gradle
           buildscript {
@@ -76,12 +70,7 @@ jobs:
               printf '\napply plugin: "kotlin-android"\n' >> android/app/build.gradle
             fi
             if ! grep -q "org.jetbrains.kotlinx:kotlinx-coroutines-android" android/app/build.gradle; then
-              cat << 'EOF' >> android/app/build.gradle
-
-dependencies {
-    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3"
-}
-EOF
+              printf '\ndependencies {\n    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3"\n}\n' >> android/app/build.gradle
             fi
           fi
 
@@ -93,8 +82,14 @@ EOF
             cp www/index.html android/app/src/main/assets/www/index.html
           fi
 
-          cat << 'EOF' > android/app/src/main/AndroidManifest.xml
-          <?xml version="1.0" encoding="utf-8"?>
+          python3 -c '
+          from pathlib import Path
+
+          base = Path("android/app/src/main")
+          pkg = base / "java/com/ck/trendtakibi"
+          pkg.mkdir(parents=True, exist_ok=True)
+
+          (base / "AndroidManifest.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
               <uses-permission android:name="android.permission.INTERNET" />
@@ -151,10 +146,9 @@ EOF
                       android:exported="false" />
               </application>
           </manifest>
-          EOF
+          """, encoding="utf-8")
 
-          cat << 'EOF' > android/app/src/main/java/com/ck/trendtakibi/AlarmStopReceiver.kt
-          package com.ck.trendtakibi
+          (pkg / "AlarmStopReceiver.kt").write_text("""package com.ck.trendtakibi
 
           import android.content.BroadcastReceiver
           import android.content.Context
@@ -165,10 +159,9 @@ EOF
                   NotificationHelper.stopLoudAlarm(context)
               }
           }
-          EOF
+          """, encoding="utf-8")
 
-          cat << 'EOF' > android/app/src/main/java/com/ck/trendtakibi/BootReceiver.kt
-          package com.ck.trendtakibi
+          (pkg / "BootReceiver.kt").write_text("""package com.ck.trendtakibi
 
           import android.content.BroadcastReceiver
           import android.content.Context
@@ -188,10 +181,9 @@ EOF
                   }
               }
           }
-          EOF
+          """, encoding="utf-8")
 
-          cat << 'EOF' > android/app/src/main/java/com/ck/trendtakibi/NotificationHelper.kt
-          package com.ck.trendtakibi
+          (pkg / "NotificationHelper.kt").write_text("""package com.ck.trendtakibi
 
           import android.app.Notification
           import android.app.NotificationChannel
@@ -417,10 +409,9 @@ EOF
                   nm.cancel(9991)
               }
           }
-          EOF
+          """, encoding="utf-8")
 
-          cat << 'EOF' > android/app/src/main/java/com/ck/trendtakibi/TrendMonitorService.kt
-          package com.ck.trendtakibi
+          (pkg / "TrendMonitorService.kt").write_text("""package com.ck.trendtakibi
 
           import android.app.NotificationManager
           import android.app.Service
@@ -884,10 +875,9 @@ EOF
                   return DecimalFormat(pattern, symbols).format(v)
               }
           }
-          EOF
+          """, encoding="utf-8")
 
-          cat << 'EOF' > android/app/src/main/java/com/ck/trendtakibi/MainActivity.kt
-          package com.ck.trendtakibi
+          (pkg / "MainActivity.kt").write_text("""package com.ck.trendtakibi
 
           import android.Manifest
           import android.content.Context
@@ -897,4 +887,140 @@ EOF
           import android.os.Build
           import android.os.Bundle
           import android.os.PowerManager
-          import android
+          import android.provider.Settings
+          import android.webkit.JavascriptInterface
+          import androidx.core.app.ActivityCompat
+          import androidx.core.content.ContextCompat
+          import com.getcapacitor.BridgeActivity
+
+          class MainActivity : BridgeActivity() {
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+
+                  bridge?.webView?.settings?.apply {
+                      domStorageEnabled = true
+                      databaseEnabled = true
+                      javaScriptEnabled = true
+                      mediaPlaybackRequiresUserGesture = false
+                  }
+                  bridge?.webView?.addJavascriptInterface(WebAppBridge(), "AndroidBridge")
+
+                  requestRequiredPermissions()
+                  startMonitorService()
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  val prefs = getSharedPreferences("trend_takibi_prefs", Context.MODE_PRIVATE)
+                  val alarmsJson = prefs.getString("alarms_json", null)
+                  if (!alarmsJson.isNullOrEmpty()) {
+                      val escaped = alarmsJson.replace("\\", "\\\\").replace("'", "\\'")
+                      bridge?.webView?.post {
+                          bridge?.webView?.evaluateJavascript(
+                              "if(window.onNativeAlarmUpdated) window.onNativeAlarmUpdated('" + escaped + "');",
+                              null
+                          )
+                      }
+                  }
+              }
+
+              private fun requestRequiredPermissions() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                          != PackageManager.PERMISSION_GRANTED
+                      ) {
+                          ActivityCompat.requestPermissions(
+                              this,
+                              arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                              1001
+                          )
+                      }
+                  }
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                      val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                      if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                          try {
+                              val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                  data = Uri.parse("package:" + packageName)
+                              }
+                              startActivity(intent)
+                          } catch (_: Exception) {
+                          }
+                      }
+                  }
+              }
+
+              private fun startMonitorService() {
+                  val intent = Intent(this, TrendMonitorService::class.java)
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      startForegroundService(intent)
+                  } else {
+                      startService(intent)
+                  }
+              }
+
+              inner class WebAppBridge {
+                  @JavascriptInterface
+                  fun syncState(jsonPayload: String) {
+                      val prefs = getSharedPreferences("trend_takibi_prefs", Context.MODE_PRIVATE)
+                      prefs.edit().putString("state_json", jsonPayload).apply()
+                      val intent = Intent(this@MainActivity, TrendMonitorService::class.java).apply {
+                          action = TrendMonitorService.ACTION_SYNC
+                      }
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          startForegroundService(intent)
+                      } else {
+                          startService(intent)
+                      }
+                  }
+
+                  @JavascriptInterface
+                  fun sendSignalNotification(title: String, body: String, signalType: String) {
+                      NotificationHelper.showSignalNotification(this@MainActivity, title, body, signalType)
+                  }
+
+                  @JavascriptInterface
+                  fun triggerNativeAlarm(title: String, body: String) {
+                      NotificationHelper.triggerLoudAlarm(this@MainActivity, title, body)
+                  }
+
+                  @JavascriptInterface
+                  fun stopNativeAlarm() {
+                      NotificationHelper.stopLoudAlarm(this@MainActivity)
+                  }
+              }
+          }
+          """, encoding="utf-8")
+          '
+
+      - name: Debug APK Derle
+        run: |
+          if [ -d "android" ]; then
+            cd android
+          else
+            FOUND_GRADLE=$(find . -maxdepth 4 -name "gradlew" | head -n 1 | xargs -r dirname)
+            [ -n "$FOUND_GRADLE" ] && cd "$FOUND_GRADLE"
+          fi
+          if [ ! -f "gradlew" ]; then
+            gradle wrapper --gradle-version 8.9
+          fi
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Oluşan APK Dosyasını Bul ve Doğrula
+        run: |
+          APK_PATH=$(find "$GITHUB_WORKSPACE" -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "HATA: Hiç .apk dosyası bulunamadı."
+            exit 1
+          fi
+          cp "$APK_PATH" "$RUNNER_TEMP/app-debug.apk"
+          ls -lh "$RUNNER_TEMP/app-debug.apk"
+
+      - name: APK Dosyasını Yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Trend-Takibi-Android-APK
+          path: ${{ runner.temp }}/app-debug.apk
