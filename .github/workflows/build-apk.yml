@@ -436,3 +436,76 @@ jobs:
           class TrendMonitorService : Service() {
 
               companion object {
+                  const val ACTION_SYNC = "com.ck.trendtakibi.SYNC_STATE"
+                  private const val SERVICE_NOTIF_ID = 1001
+                  private const val OZ = 31.1034768
+                  private val SPOT_HOSTS = listOf(
+                      "https://data-api.binance.vision",
+                      "https://api.binance.com",
+                      "https://api1.binance.com",
+                      "https://api2.binance.com"
+                  )
+                  private val FUT_HOSTS = listOf(
+                      "https://fapi.binance.com",
+                      "https://fapi1.binance.com"
+                  )
+              }
+
+              private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+              private var pairs = listOf("BTCUSDT", "ETHUSDT", "BTCTRY", "ETHTRY")
+              private var tf = "1d"
+              private var alarms = mutableListOf<AlarmItem>()
+              private val lastSignals = mutableMapOf<String, String>()
+              private var lastIndCheckMs = 0L
+
+              data class AlarmItem(
+                  val id: String,
+                  val symbol: String,
+                  val dir: String,
+                  val target: Double,
+                  val repeat: Boolean,
+                  var enabled: Boolean,
+                  val note: String,
+                  val createdAt: String,
+                  var lastTriggeredAt: String?
+              )
+
+              override fun onCreate() {
+                  super.onCreate()
+                  loadStateFromPrefs()
+                  startForeground(
+                      SERVICE_NOTIF_ID,
+                      NotificationHelper.buildServiceNotification(this, buildStatusSummary())
+                  )
+                  startLoop()
+              }
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  loadStateFromPrefs()
+                  updateServiceNotification()
+                  if (intent?.action == ACTION_SYNC) {
+                      lastIndCheckMs = 0L
+                  }
+                  return START_STICKY
+              }
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onDestroy() {
+                  scope.cancel()
+                  super.onDestroy()
+              }
+
+              private fun buildStatusSummary(): String {
+                  val activeAlarms = alarms.count { it.enabled }
+                  return "Zaman Dilimi: " + tfLabel(tf) + " · " + pairs.size + " Parite · " + activeAlarms + " Aktif Alarm"
+              }
+
+              private fun updateServiceNotification() {
+                  val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                  nm.notify(SERVICE_NOTIF_ID, NotificationHelper.buildServiceNotification(this, buildStatusSummary()))
+              }
+
+              private fun loadStateFromPrefs() {
+                  val prefs = getSharedPreferences("trend_takibi_prefs", Context.MODE_PRIVATE)
+                  val raw =
