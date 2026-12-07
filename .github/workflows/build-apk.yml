@@ -27,13 +27,15 @@ jobs:
       - name: Bağımlılıkları Yükle ve Android Projesini Hazırla
         run: |
           npm install
-          if [ ! -d "android" ]; then
+          if [ ! -d "android/app" ]; then
+            rm -rf android
             npx cap add android
           fi
           npx cap sync android
 
       - name: Gradle 8.9 ve AGP 8.6.0 Uyumluluğunu Ayarla
         run: |
+          mkdir -p android/gradle/wrapper
           cat << 'EOF' > android/gradle/wrapper/gradle-wrapper.properties
           distributionBase=GRADLE_USER_HOME
           distributionPath=wrapper/dists
@@ -72,6 +74,9 @@ jobs:
       - name: Debug APK Derle
         run: |
           cd android
+          if [ ! -f "gradlew" ]; then
+            gradle wrapper --gradle-version 8.9
+          fi
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
