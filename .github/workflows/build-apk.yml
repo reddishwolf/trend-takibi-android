@@ -508,4 +508,371 @@ jobs:
 
               private fun loadStateFromPrefs() {
                   val prefs = getSharedPreferences("trend_takibi_prefs", Context.MODE_PRIVATE)
-                  val raw =
+                  val raw = prefs.getString("state_json", null) ?: return
+                  try {
+                      val obj = JSONObject(raw)
+                      tf = obj.optString("tf", "1d")
+                      val soundOn = obj.optBoolean("sound", true)
+                      prefs.edit().putBoolean("sound_enabled", soundOn).apply()
+
+                      val pArr = obj.optJSONArray("pairs")
+                      if (pArr != null) {
+                          val list = mutableListOf<String>()
+                          for (i in 0 until pArr.length()) {
+                              val s = pArr.optString(i).uppercase(Locale.US)
+                              if (s.isNotEmpty()) list.add(s)
+                          }
+                          if (list.isNotEmpty()) pairs = list
+                      }
+
+                      val aArr = obj.optJSONArray("alarms")
+                      val parsedAlarms = mutableListOf<AlarmItem>()
+                      if (aArr != null) {
+                          for (i in 0 until aArr.length()) {
+                              val a = aArr.getJSONObject(i)
+                              parsedAlarms.add(
+                                  AlarmItem(
+                                      id = a.optString("id"),
+                                      symbol = a.optString("symbol").uppercase(Locale.US),
+                                      dir = a.optString("dir", "above"),
+                                      target = a.optDouble("target", 0.0),
+                                      repeat = a.optBoolean("repeat", false),
+                                      enabled = a.optBoolean("enabled", true),
+                                      note = a.optString("note", ""),
+                                      createdAt = a.optString("createdAt", ""),
+                                      lastTriggeredAt = if (a.isNull("lastTriggeredAt")) null else a.optString("lastTriggeredAt")
+                                  )
+                              )
+                          }
+                      }
+                      alarms = parsedAlarms
+                  } catch (_: Exception) {
+                  }
+              }
+
+              private fun isoNowApi24(): String {
+                  val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+                  sdf.timeZone = TimeZone.getTimeZone("UTC")
+                  return sdf.format(Date())
+              }
+
+              private fun saveAlarmsBackToPrefs() {
+                  val prefs = getSharedPreferences("trend_takibi_prefs", Context.MODE_PRIVATE)
+                  val arr = JSONArray()
+                  for (a in alarms) {
+                      val o = JSONObject().apply {
+                          put("id", a.id)
+                          put("symbol", a.symbol)
+                          put("dir", a.dir)
+                          put("target", a.target)
+                          put("repeat", a.repeat)
+                          put("enabled", a.enabled)
+                          put("note", a.note)
+                          put("createdAt", a.createdAt)
+                          put("lastTriggeredAt", a.lastTriggeredAt ?: JSONObject.NULL)
+                      }
+                      arr.put(o)
+                  }
+                  val alarmsStr = arr.toString()
+                  val editor = prefs.edit().putString("alarms_json", alarmsStr)
+                  val stateRaw = prefs.getString("state_json", null)
+                  if (!stateRaw.isNullOrEmpty()) {
+                      try {
+                          val st = JSONObject(stateRaw)
+                          st.put("alarms", arr)
+                          editor.putString("state_json", st.toString())
+                      } catch (_: Exception) {
+                      }
+                  }
+                  editor.apply()
+              }
+
+              private fun startLoop() {
+                  scope.launch {
+                      while (isActive) {
+                          try {
+                              val livePrices = fetchAllNeededPrices()
+                              if (livePrices.isNotEmpty()) {
+                                  evaluateAlarms(livePrices)
+                              }
+
+                              val now = System.currentTimeMillis()
+                              if (now - lastIndCheckMs >= 45_000L) {
+                                  lastIndCheckMs = now
+                                  evaluateTrendSignals()
+                              }
+                          } catch (_: Exception) {
+                          }
+                          delay(4_000L)
+                      }
+                  }
+              }
+
+              private fun httpGet(urlStr: String): String? {
+                  var conn: HttpURLConnection? = null
+                  return try {
+                      val u = URL(urlStr)
+                      conn = (u.openConnection() as HttpURLConnection).apply {
+                          requestMethod = "GET"
+                          connectTimeout = 8000
+                          readTimeout = 10000
+                      }
+                      if (conn.responseCode in 200..299) {
+                          BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+                      } else {
+                          null
+                      }
+                  } catch (_: Exception) {
+                      null
+                  } finally {
+                      conn?.disconnect()
+                  }
+              }
+
+              private fun isFut(sym: String) = sym == "XAUUSDT" || sym == "XAGUSDT"
+              private fun isSyn(sym: String) = sym in listOf("XAUTRY", "XAGTRY", "GAUTRY", "GAGTRY")
+
+              private fun fetchAllNeededPrices(): Map<String, Double> {
+                  val needed = (pairs + alarms.filter { it.enabled }.map { it.symbol }).toSet()
+                  if (needed.isEmpty()) return emptyMap()
+
+                  val spotSet = mutableSetOf<String>()
+                  val futSet = mutableSetOf<String>()
+                  for (s in needed) {
+                      when {
+                          isSyn(s) -> {
+                              futSet.add(if (s.startsWith("XAU") || s.startsWith("GAU")) "XAUUSDT" else "XAGUSDT")
+                              spotSet.add("USDTTRY")
+                          }
+                          isFut(s) -> futSet.add(s)
+                          else -> spotSet.add(s)
+                      }
+                  }
+
+                  val prices = mutableMapOf<String, Double>()
+                  for (s in spotSet) {
+                      val p = fetchSingleTicker(s, false)
+                      if (p != null && p > 0) prices[s] = p
+                  }
+                  for (s in futSet) {
+                      val p = fetchSingleTicker(s, true)
+                      if (p != null && p > 0) prices[s] = p
+                  }
+
+                  val usdtTry = prices["USDTTRY"]
+                  if (usdtTry != null && usdtTry > 0) {
+                      prices["XAUUSDT"]?.let { xau ->
+                          prices["XAUTRY"] = xau * usdtTry
+                          prices["GAUTRY"] = (xau / OZ) * usdtTry
+                      }
+                      prices["XAGUSDT"]?.let { xag ->
+                          prices["XAGTRY"] = xag * usdtTry
+                          prices["GAGTRY"] = (xag / OZ) * usdtTry
+                      }
+                  }
+                  return prices
+              }
+
+              private fun fetchSingleTicker(sym: String, fut: Boolean): Double? {
+                  val hosts = if (fut) FUT_HOSTS else SPOT_HOSTS
+                  val path = if (fut) "/fapi/v1/ticker/price?symbol=" + sym else "/api/v3/ticker/price?symbol=" + sym
+                  for (h in hosts) {
+                      val body = httpGet(h + path) ?: continue
+                      try {
+                          val p = JSONObject(body).optDouble("price", 0.0)
+                          if (p > 0) return p
+                      } catch (_: Exception) {
+                      }
+                  }
+                  return null
+              }
+
+              private fun evaluateAlarms(prices: Map<String, Double>) {
+                  var changed = false
+                  val triggeredList = mutableListOf<String>()
+
+                  for (a in alarms) {
+                      if (!a.enabled) continue
+                      val cur = prices[a.symbol] ?: continue
+                      val hit = if (a.dir == "below") cur <= a.target else cur >= a.target
+                      if (hit) {
+                          changed = true
+                          a.lastTriggeredAt = isoNowApi24()
+                          if (!a.repeat) a.enabled = false
+                          val op = if (a.dir == "below") "≤" else "≥"
+                          val notePart = if (a.note.isNotEmpty()) " · " + a.note else ""
+                          triggeredList.add(a.symbol + " " + op + " " + fmtPx(a.target) + " (Canlı: " + fmtPx(cur) + ")" + notePart)
+                      }
+                  }
+
+                  if (changed) {
+                      saveAlarmsBackToPrefs()
+                      updateServiceNotification()
+                      val alarmTitle = "Fiyat Alarmı: " + triggeredList.first()
+                      val alarmBody = triggeredList.joinToString("\n")
+                      NotificationHelper.triggerLoudAlarm(this, alarmTitle, alarmBody)
+                  }
+              }
+
+              private fun evaluateTrendSignals() {
+                  val currentTf = tf
+                  val changedSignals = mutableListOf<String>()
+
+                  for (sym in pairs) {
+                      val sig = computeHeikenAshiEma21Signal(sym, currentTf) ?: continue
+                      val key = currentTf + "|" + sym
+                      val prev = lastSignals[key]
+                      lastSignals[key] = sig
+                      if (prev != null && prev != sig) {
+                          changedSignals.add(sym + " → " + sig + " (" + tfLabel(currentTf) + ")")
+                      }
+                  }
+
+                  if (changedSignals.isNotEmpty()) {
+                      NotificationHelper.showSignalNotification(
+                          this,
+                          "Trend Sinyali Değişti (" + tfLabel(currentTf) + ")",
+                          changedSignals.joinToString(" · "),
+                          "SIGNAL"
+                      )
+                  }
+              }
+
+              private fun computeHeikenAshiEma21Signal(sym: String, tfVal: String): String? {
+                  val rawKlines = fetchKlines(sym, tfVal) ?: return null
+                  val now = System.currentTimeMillis()
+                  val closed = rawKlines.filter { it[6] < now.toDouble() }
+                  if (closed.size < 22) return null
+
+                  val haClose = DoubleArray(closed.size)
+                  var po = 0.0
+                  var pc = 0.0
+                  for (i in closed.indices) {
+                      val o = closed[i][1]
+                      val h = closed[i][2]
+                      val l = closed[i][3]
+                      val c = closed[i][4]
+                      val hc = (o + h + l + c) / 4.0
+                      val ho = if (i == 0) (o + c) / 2.0 else (po + pc) / 2.0
+                      po = ho
+                      pc = hc
+                      haClose[i] = hc
+                  }
+
+                  val n = 21
+                  val alpha = 2.0 / (n + 1.0)
+                  var ema = 0.0
+                  for (i in 0 until n) ema += haClose[i]
+                  ema /= n
+
+                  var lastSig: String? = null
+                  for (i in n until haClose.size) {
+                      ema = haClose[i] * alpha + ema * (1.0 - alpha)
+                      val s = if (haClose[i] > ema) "AL" else if (haClose[i] < ema) "SAT" else null
+                      if (s != null) lastSig = s
+                  }
+                  return lastSig
+              }
+
+              private fun fetchKlines(sym: String, tfVal: String): List<DoubleArray>? {
+                  if (tfVal == "3h") {
+                      val k1h = fetchKlines(sym, "1h") ?: return null
+                      return merge3h(k1h)
+                  }
+                  val limit = if (tfVal == "1h") 300 else 150
+                  val q = "&interval=" + tfVal + "&limit=" + limit
+
+                  if (isFut(sym)) {
+                      return requestKlineArray("/fapi/v1/klines?symbol=" + sym + q, true)
+                  }
+                  if (isSyn(sym)) {
+                      val base = if (sym.startsWith("XAU") || sym.startsWith("GAU")) "XAUUSDT" else "XAGUSDT"
+                      val factor = if (sym.startsWith("GAU") || sym.startsWith("GAG")) 1.0 / OZ else 1.0
+                      val kb = requestKlineArray("/fapi/v1/klines?symbol=" + base + q, true) ?: return null
+                      val kt = requestKlineArray("/api/v3/klines?symbol=USDTTRY" + q, false) ?: return null
+                      val tryMap = kt.associate { it[0].toLong() to it[4] }
+                      return kb.mapNotNull { k ->
+                          val rate = tryMap[k[0].toLong()] ?: return@mapNotNull null
+                          val mult = rate * factor
+                          doubleArrayOf(k[0], k[1] * mult, k[2] * mult, k[3] * mult, k[4] * mult, k[5], k[6])
+                      }
+                  }
+                  return requestKlineArray("/api/v3/klines?symbol=" + sym + q, false)
+              }
+
+              private fun merge3h(k: List<DoubleArray>): List<DoubleArray> {
+                  val step = 3.0 * 3600_000.0
+                  val out = mutableListOf<DoubleArray>()
+                  for (x in k) {
+                      val t = x[0] - (x[0] % step)
+                      val last = out.lastOrNull()
+                      if (last != null && last[0] == t) {
+                          last[2] = maxOf(last[2], x[2])
+                          last[3] = minOf(last[3], x[3])
+                          last[4] = x[4]
+                      } else {
+                          out.add(doubleArrayOf(t, x[1], x[2], x[3], x[4], 0.0, t + step - 1.0))
+                      }
+                  }
+                  if (k.isNotEmpty() && out.isNotEmpty() && k[0][0] != out[0][0]) {
+                      out.removeAt(0)
+                  }
+                  return out
+              }
+
+              private fun requestKlineArray(path: String, fut: Boolean): List<DoubleArray>? {
+                  val hosts = if (fut) FUT_HOSTS else SPOT_HOSTS
+                  for (h in hosts) {
+                      val body = httpGet(h + path) ?: continue
+                      try {
+                          val arr = JSONArray(body)
+                          val list = ArrayList<DoubleArray>(arr.length())
+                          for (i in 0 until arr.length()) {
+                              val row = arr.getJSONArray(i)
+                              list.add(
+                                  doubleArrayOf(
+                                      row.getDouble(0),
+                                      row.getString(1).toDouble(),
+                                      row.getString(2).toDouble(),
+                                      row.getString(3).toDouble(),
+                                      row.getString(4).toDouble(),
+                                      row.getString(5).toDouble(),
+                                      row.getDouble(6)
+                                  )
+                              )
+                          }
+                          return list
+                      } catch (_: Exception) {
+                      }
+                  }
+                  return null
+              }
+
+              private fun tfLabel(t: String) = when (t) {
+                  "1h" -> "1 saat"
+                  "2h" -> "2 saat"
+                  "3h" -> "3 saat"
+                  "4h" -> "4 saat"
+                  "8h" -> "8 saat"
+                  "1d" -> "Gün"
+                  "1w" -> "Hafta"
+                  "1M" -> "Ay"
+                  else -> t
+              }
+
+              private fun fmtPx(v: Double): String {
+                  val symbols = DecimalFormatSymbols(Locale("tr", "TR"))
+                  val pattern = when {
+                      kotlin.math.abs(v) >= 1000 -> "#,##0.00"
+                      kotlin.math.abs(v) >= 1 -> "#,##0.00##"
+                      else -> "#,##0.0000##"
+                  }
+                  return DecimalFormat(pattern, symbols).format(v)
+              }
+          }
+          EOF
+
+          cat << 'EOF' > android/app/src/main/java/com/ck/trendtakibi/MainActivity.kt
+          package com.ck.trendtakibi
+
+          import android.Manifest
