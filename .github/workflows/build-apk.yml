@@ -1,0 +1,42 @@
+name: Android APK Derle (Trend Takibi)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Depoyu İndir
+        uses: actions/checkout@v4
+
+      - name: Node.js Kurulumu
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Java 17 Kurulumu
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Bağımlılıkları Yükle ve Capacitor Senkronize Et
+        run: |
+          npm install
+          npx cap sync android
+
+      - name: Gradle İzinlerini Ayarla ve Debug APK Derle
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: APK Dosyasını Yükle (İndirilebilir Çıktı)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Trend-Takibi-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
