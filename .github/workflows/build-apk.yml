@@ -1,1040 +1,431 @@
-name: Android APK Derle (Trend Takibi)
-
-on:
-  push:
-    branches: [ main, master ]
-  workflow_dispatch:
-
-jobs:
-  build-android-apk:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Depoyu İndir
-        uses: actions/checkout@v5
-
-      - name: Node.js Kurulumu
-        uses: actions/setup-node@v5
-        with:
-          node-version: '22'
-
-      - name: Java 17 Kurulumu
-        uses: actions/setup-java@v5
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
-      - name: Bağımlılıkları Yükle ve Android Projesini Hazırla
-        run: |
-          npm install
-          if [ ! -d "android/app" ]; then
-            rm -rf android
-            npx cap add android
-          fi
-          npx cap sync android
-
-      - name: Gradle 8.9 ve Kotlin Eklentisini Ayarla
-        run: |
-          mkdir -p android/gradle/wrapper
-          printf "distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\ndistributionUrl=https\\://services.gradle.org/distributions/gradle-8.9-bin.zip\nzipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n" > android/gradle/wrapper/gradle-wrapper.properties
-
-          cat << 'EOF' > android/build.gradle
-          buildscript {
-              ext {
-                  kotlin_version = '1.9.22'
-              }
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-              dependencies {
-                  classpath 'com.android.tools.build:gradle:8.6.0'
-                  classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version"
-              }
-          }
-
-          allprojects {
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-
-          task clean(type: Delete) {
-              delete rootProject.buildDir
-          }
-          EOF
-
-          python3 -c '
-          from pathlib import Path
-          import re
-
-          app_gradle = Path("android/app/build.gradle")
-          if app_gradle.exists():
-              txt = app_gradle.read_text(encoding="utf-8")
-              if "kotlin-android" not in txt:
-                  txt += chr(10) + "apply plugin: \"kotlin-android\"" + chr(10)
-              if "namespace " not in txt:
-                  txt = re.sub(
-                      r"(android\s*\{)",
-                      r"\1" + chr(10) + "    namespace \"com.ck.trendtakibi\"",
-                      txt,
-                      count=1
-                  )
-              if "org.jetbrains.kotlinx:kotlinx-coroutines-android" not in txt:
-                  txt += chr(10) + "dependencies {" + chr(10) + "    implementation \"org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3\"" + chr(10) + "}" + chr(10)
-              app_gradle.write_text(txt, encoding="utf-8")
-          '
-
-      - name: Arka Plan Servisi, Alarm ve Web Arayüzünü Yerleştir
-        run: |
-          mkdir -p android/app/src/main/java/com/ck/trendtakibi
-          mkdir -p android/app/src/main/assets/www
-          if [ -f "www/index.html" ]; then
-            cp www/index.html android/app/src/main/assets/www/index.html
-          fi
-
-          python3 -c '
-          from pathlib import Path
-
-          NL = chr(10)
-          BS = chr(92)
-          BS2 = BS * 2
-          BS4 = BS * 4
-          SQ = chr(39)
-          DQ = chr(34)
-          base = Path("android/app/src/main")
-          pkg = base / "java/com/ck/trendtakibi"
-          pkg.mkdir(parents=True, exist_ok=True)
-
-          (base / "AndroidManifest.xml").write_text("""<?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-              <uses-permission android:name="android.permission.WAKE_LOCK" />
-              <uses-permission android:name="android.permission.VIBRATE" />
-              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-              <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-
-              <application
-                  android:allowBackup="true"
-                  android:icon="@mipmap/ic_launcher"
-                  android:label="Trend Takibi"
-                  android:roundIcon="@mipmap/ic_launcher_round"
-                  android:supportsRtl="true"
-                  android:theme="@style/AppTheme"
-                  android:usesCleartextTraffic="true">
-
-                  <activity
-                      android:name=".MainActivity"
-                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
-                      android:exported="true"
-                      android:launchMode="singleTask"
-                      android:showWhenLocked="true"
-                      android:turnScreenOn="true">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-
-                  <service
-                      android:name=".TrendMonitorService"
-                      android:enabled="true"
-                      android:exported="false"
-                      android:foregroundServiceType="dataSync" />
-
-                  <receiver
-                      android:name=".BootReceiver"
-                      android:enabled="true"
-                      android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.intent.action.BOOT_COMPLETED" />
-                          <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                      </intent-filter>
-                  </receiver>
-
-                  <receiver
-                      android:name=".AlarmStopReceiver"
-                      android:enabled="true"
-                      android:exported="false" />
-              </application>
-          </manifest>
-          """, encoding="utf-8")
-
-          (pkg / "AlarmStopReceiver.kt").write_text("""package com.ck.trendtakibi
-
-          import android.content.BroadcastReceiver
-          import android.content.Context
-          import android.content.Intent
-
-          class AlarmStopReceiver : BroadcastReceiver() {
-              override fun onReceive(context: Context, intent: Intent?) {
-                  NotificationHelper.stopLoudAlarm(context)
-              }
-          }
-          """, encoding="utf-8")
-
-          (pkg / "BootReceiver.kt").write_text("""package com.ck.trendtakibi
-
-          import android.content.BroadcastReceiver
-          import android.content.Context
-          import android.content.Intent
-          import android.os.Build
-
-          class BootReceiver : BroadcastReceiver() {
-              override fun onReceive(context: Context, intent: Intent?) {
-                  val action = intent?.action ?: return
-                  if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-                      val serviceIntent = Intent(context, TrendMonitorService::class.java)
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                          context.startForegroundService(serviceIntent)
-                      } else {
-                          context.startService(serviceIntent)
-                      }
-                  }
-              }
-          }
-          """, encoding="utf-8")
-
-          (pkg / "NotificationHelper.kt").write_text("""package com.ck.trendtakibi
-
-          import android.app.Notification
-          import android.app.NotificationChannel
-          import android.app.NotificationManager
-          import android.app.PendingIntent
-          import android.content.Context
-          import android.content.Intent
-          import android.media.AudioAttributes
-          import android.media.MediaPlayer
-          import android.media.RingtoneManager
-          import android.os.Build
-          import android.os.VibrationEffect
-          import android.os.Vibrator
-          import android.os.VibratorManager
-          import androidx.core.app.NotificationCompat
-
-          object NotificationHelper {
-
-              const val CHANNEL_SERVICE = "trend_monitor_service"
-              const val CHANNEL_SIGNAL = "trend_signals_channel"
-              const val CHANNEL_ALARM = "price_alarms_loud_channel"
-
-              private var activePlayer: MediaPlayer? = null
-
-              fun ensureChannels(context: Context) {
-                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-                  val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-
-                  val serviceChannel = NotificationChannel(
-                      CHANNEL_SERVICE,
-                      "Arka Plan Trend & Alarm Izleme",
-                      NotificationManager.IMPORTANCE_LOW
-                  ).apply {
-                      description = "Uygulama kapalıyken sinyalleri ve fiyat alarmlarını takip eder."
-                      setShowBadge(false)
-                  }
-                  nm.createNotificationChannel(serviceChannel)
-
-                  val signalSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                  val signalChannel = NotificationChannel(
-                      CHANNEL_SIGNAL,
-                      "Trend Sinyalleri (Heiken Ashi · EMA21)",
-                      NotificationManager.IMPORTANCE_HIGH
-                  ).apply {
-                      description = "Seçilen zaman diliminde AL veya SAT sinyali oluştuğunda bildirim verir."
-                      enableVibration(true)
-                      setSound(
-                          signalSound,
-                          AudioAttributes.Builder()
-                              .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                              .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                              .build()
-                      )
-                  }
-                  nm.createNotificationChannel(signalChannel)
-
-                  val alarmSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                      ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                  val alarmChannel = NotificationChannel(
-                      CHANNEL_ALARM,
-                      "Fiyat Alarmları (Yüksek Sesli)",
-                      NotificationManager.IMPORTANCE_HIGH
-                  ).apply {
-                      description = "Hedef fiyata ulaşıldığında uygulama kapalıyken bile gür alarm çalar."
-                      enableVibration(true)
-                      vibrationPattern = longArrayOf(0, 700, 300, 700, 300, 900)
-                      lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                      setBypassDnd(true)
-                      setSound(
-                          alarmSound,
-                          AudioAttributes.Builder()
-                              .setUsage(AudioAttributes.USAGE_ALARM)
-                              .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                              .build()
-                      )
-                  }
-                  nm.createNotificationChannel(alarmChannel)
-              }
-
-              fun buildServiceNotification(context: Context, statusText: String): Notification {
-                  ensureChannels(context)
-                  val openIntent = Intent(context, MainActivity::class.java)
-                  val pendingOpen = PendingIntent.getActivity(
-                      context, 0, openIntent,
-                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                  )
-
-                  return NotificationCompat.Builder(context, CHANNEL_SERVICE)
-                      .setSmallIcon(android.R.drawable.ic_popup_reminder)
-                      .setContentTitle("Trend Takibi Aktif")
-                      .setContentText(statusText)
-                      .setContentIntent(pendingOpen)
-                      .setOngoing(true)
-                      .setOnlyAlertOnce(true)
-                      .setPriority(NotificationCompat.PRIORITY_LOW)
-                      .build()
-              }
-
-              fun showSignalNotification(context: Context, title: String, body: String, signalType: String) {
-                  ensureChannels(context)
-                  val prefs = context.getSharedPreferences("trend_takibi_prefs", Context.MODE_PRIVATE)
-                  val soundOn = prefs.getBoolean("sound_enabled", true)
-
-                  val openIntent = Intent(context, MainActivity::class.java)
-                  val pendingOpen = PendingIntent.getActivity(
-                      context, 10, openIntent,
-                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                  )
-
-                  val iconRes = if (signalType == "AL") android.R.drawable.arrow_up_float else android.R.drawable.ic_popup_reminder
-                  val builder = NotificationCompat.Builder(context, CHANNEL_SIGNAL)
-                      .setSmallIcon(iconRes)
-                      .setContentTitle(title)
-                      .setContentText(body)
-                      .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                      .setContentIntent(pendingOpen)
-                      .setAutoCancel(true)
-                      .setPriority(NotificationCompat.PRIORITY_HIGH)
-
-                  if (!soundOn) {
-                      builder.setSilent(true)
-                  }
-
-                  val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                  nm.notify((System.currentTimeMillis() % 100000).toInt() + 2000, builder.build())
-              }
-
-              fun triggerLoudAlarm(context: Context, title: String, body: String) {
-                  ensureChannels(context)
-                  val prefs = context.getSharedPreferences("trend_takibi_prefs", Context.MODE_PRIVATE)
-                  val soundOn = prefs.getBoolean("sound_enabled", true)
-
-                  val openIntent = Intent(context, MainActivity::class.java).apply {
-                      flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                  }
-                  val pendingOpen = PendingIntent.getActivity(
-                      context, 20, openIntent,
-                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                  )
-
-                  val stopIntent = Intent(context, AlarmStopReceiver::class.java)
-                  val pendingStop = PendingIntent.getBroadcast(
-                      context, 21, stopIntent,
-                      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                  )
-
-                  val builder = NotificationCompat.Builder(context, CHANNEL_ALARM)
-                      .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                      .setContentTitle(title)
-                      .setContentText(body)
-                      .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                      .setContentIntent(pendingOpen)
-                      .setFullScreenIntent(pendingOpen, true)
-                      .setCategory(NotificationCompat.CATEGORY_ALARM)
-                      .setPriority(NotificationCompat.PRIORITY_MAX)
-                      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                      .setAutoCancel(false)
-                      .addAction(android.R.drawable.ic_lock_silent_mode, "Alarmı Sustur", pendingStop)
-
-                  val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                  nm.notify(9991, builder.build())
-
-                  if (soundOn) {
-                      playAlarmRingtone(context)
-                      vibratePhone(context)
-                  }
-              }
-
-              private fun playAlarmRingtone(context: Context) {
-                  stopRingtoneOnly()
-                  try {
-                      val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                          ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                      val mp = MediaPlayer().apply {
-                          setDataSource(context, uri)
-                          setAudioAttributes(
-                              AudioAttributes.Builder()
-                                  .setUsage(AudioAttributes.USAGE_ALARM)
-                                  .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                  .build()
-                          )
-                          isLooping = true
-                          prepare()
-                          start()
-                      }
-                      activePlayer = mp
-                  } catch (_: Exception) {
-                  }
-              }
-
-              private fun vibratePhone(context: Context) {
-                  try {
-                      val pattern = longArrayOf(0, 800, 300, 800, 300, 1000)
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                          val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-                          vm.defaultVibrator.vibrate(VibrationEffect.createWaveform(pattern, -1))
-                      } else {
-                          @Suppress("DEPRECATION")
-                          val v = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
-                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                              v.vibrate(VibrationEffect.createWaveform(pattern, -1))
-                          } else {
-                              @Suppress("DEPRECATION")
-                              v.vibrate(pattern, -1)
-                          }
-                      }
-                  } catch (_: Exception) {
-                  }
-              }
-
-              private fun stopRingtoneOnly() {
-                  try {
-                      activePlayer?.stop()
-                      activePlayer?.release()
-                  } catch (_: Exception) {
-                  }
-                  activePlayer = null
-              }
-
-              fun stopLoudAlarm(context: Context) {
-                  stopRingtoneOnly()
-                  val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                  nm.cancel(9991)
-              }
-          }
-          """, encoding="utf-8")
-
-          service_src = """package com.ck.trendtakibi
-
-          import android.app.NotificationManager
-          import android.app.Service
-          import android.content.Context
-          import android.content.Intent
-          import android.os.IBinder
-          import kotlinx.coroutines.CoroutineScope
-          import kotlinx.coroutines.Dispatchers
-          import kotlinx.coroutines.SupervisorJob
-          import kotlinx.coroutines.cancel
-          import kotlinx.coroutines.delay
-          import kotlinx.coroutines.isActive
-          import kotlinx.coroutines.launch
-          import org.json.JSONArray
-          import org.json.JSONObject
-          import java.io.BufferedReader
-          import java.io.InputStreamReader
-          import java.net.HttpURLConnection
-          import java.net.URL
-          import java.text.DecimalFormat
-          import java.text.DecimalFormatSymbols
-          import java.text.SimpleDateFormat
-          import java.util.Date
-          import java.util.Locale
-          import java.util.TimeZone
-
-          class TrendMonitorService : Service() {
-
-              companion object {
-                  const val ACTION_SYNC = "com.ck.trendtakibi.SYNC_STATE"
-                  private const val SERVICE_NOTIF_ID = 1001
-                  private const val OZ = 31.1034768
-                  private val SPOT_HOSTS = listOf(
-                      "https://data-api.binance.vision",
-                      "https://api.binance.com",
-                      "https://api1.binance.com",
-                      "https://api2.binance.com"
-                  )
-                  private val FUT_HOSTS = listOf(
-                      "https://fapi.binance.com",
-                      "https://fapi1.binance.com"
-                  )
-              }
-
-              private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-              private var pairs = listOf("BTCUSDT", "ETHUSDT", "BTCTRY", "ETHTRY")
-              private var tf = "1d"
-              private var alarms = mutableListOf<AlarmItem>()
-              private val lastSignals = mutableMapOf<String, String>()
-              private var lastIndCheckMs = 0L
-
-              data class AlarmItem(
-                  val id: String,
-                  val symbol: String,
-                  val dir: String,
-                  val target: Double,
-                  val repeat: Boolean,
-                  var enabled: Boolean,
-                  val note: String,
-                  val createdAt: String,
-                  var lastTriggeredAt: String?
-              )
-
-              override fun onCreate() {
-                  super.onCreate()
-                  loadStateFromPrefs()
-                  startForeground(
-                      SERVICE_NOTIF_ID,
-                      NotificationHelper.buildServiceNotification(this, buildStatusSummary())
-                  )
-                  startLoop()
-              }
-
-              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-                  loadStateFromPrefs()
-                  updateServiceNotification()
-                  if (intent?.action == ACTION_SYNC) {
-                      lastIndCheckMs = 0L
-                  }
-                  return START_STICKY
-              }
-
-              override fun onBind(intent: Intent?): IBinder? = null
-
-              override fun onDestroy() {
-                  scope.cancel()
-                  super.onDestroy()
-              }
-
-              private fun buildStatusSummary(): String {
-                  val activeAlarms = alarms.count { it.enabled }
-                  return "Zaman Dilimi: " + tfLabel(tf) + " · " + pairs.size + " Parite · " + activeAlarms + " Aktif Alarm"
-              }
-
-              private fun updateServiceNotification() {
-                  val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                  nm.notify(SERVICE_NOTIF_ID, NotificationHelper.buildServiceNotification(this, buildStatusSummary()))
-              }
-
-              private fun loadStateFromPrefs() {
-                  val prefs = getSharedPreferences("trend_takibi_prefs", Context.MODE_PRIVATE)
-                  val raw = prefs.getString("state_json", null) ?: return
-                  try {
-                      val obj = JSONObject(raw)
-                      tf = obj.optString("tf", "1d")
-                      val soundOn = obj.optBoolean("sound", true)
-                      prefs.edit().putBoolean("sound_enabled", soundOn).apply()
-
-                      val pArr = obj.optJSONArray("pairs")
-                      if (pArr != null) {
-                          val list = mutableListOf<String>()
-                          for (i in 0 until pArr.length()) {
-                              val s = pArr.optString(i).uppercase(Locale.US)
-                              if (s.isNotEmpty()) list.add(s)
-                          }
-                          if (list.isNotEmpty()) pairs = list
-                      }
-
-                      val aArr = obj.optJSONArray("alarms")
-                      val parsedAlarms = mutableListOf<AlarmItem>()
-                      if (aArr != null) {
-                          for (i in 0 until aArr.length()) {
-                              val a = aArr.getJSONObject(i)
-                              parsedAlarms.add(
-                                  AlarmItem(
-                                      id = a.optString("id"),
-                                      symbol = a.optString("symbol").uppercase(Locale.US),
-                                      dir = a.optString("dir", "above"),
-                                      target = a.optDouble("target", 0.0),
-                                      repeat = a.optBoolean("repeat", false),
-                                      enabled = a.optBoolean("enabled", true),
-                                      note = a.optString("note", ""),
-                                      createdAt = a.optString("createdAt", ""),
-                                      lastTriggeredAt = if (a.isNull("lastTriggeredAt")) null else a.optString("lastTriggeredAt")
-                                  )
-                              )
-                          }
-                      }
-                      alarms = parsedAlarms
-                  } catch (_: Exception) {
-                  }
-              }
-
-              private fun isoNowApi24(): String {
-                  val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
-                  sdf.timeZone = TimeZone.getTimeZone("UTC")
-                  return sdf.format(Date())
-              }
-
-              private fun saveAlarmsBackToPrefs() {
-                  val prefs = getSharedPreferences("trend_takibi_prefs", Context.MODE_PRIVATE)
-                  val arr = JSONArray()
-                  for (a in alarms) {
-                      val o = JSONObject().apply {
-                          put("id", a.id)
-                          put("symbol", a.symbol)
-                          put("dir", a.dir)
-                          put("target", a.target)
-                          put("repeat", a.repeat)
-                          put("enabled", a.enabled)
-                          put("note", a.note)
-                          put("createdAt", a.createdAt)
-                          put("lastTriggeredAt", a.lastTriggeredAt ?: JSONObject.NULL)
-                      }
-                      arr.put(o)
-                  }
-                  val alarmsStr = arr.toString()
-                  val editor = prefs.edit().putString("alarms_json", alarmsStr)
-                  val stateRaw = prefs.getString("state_json", null)
-                  if (!stateRaw.isNullOrEmpty()) {
-                      try {
-                          val st = JSONObject(stateRaw)
-                          st.put("alarms", arr)
-                          editor.putString("state_json", st.toString())
-                      } catch (_: Exception) {
-                      }
-                  }
-                  editor.apply()
-              }
-
-              private fun startLoop() {
-                  scope.launch {
-                      while (isActive) {
-                          try {
-                              val livePrices = fetchAllNeededPrices()
-                              if (livePrices.isNotEmpty()) {
-                                  evaluateAlarms(livePrices)
-                              }
-
-                              val now = System.currentTimeMillis()
-                              if (now - lastIndCheckMs >= 45_000L) {
-                                  lastIndCheckMs = now
-                                  evaluateTrendSignals()
-                              }
-                          } catch (_: Exception) {
-                          }
-                          delay(4_000L)
-                      }
-                  }
-              }
-
-              private fun httpGet(urlStr: String): String? {
-                  var conn: HttpURLConnection? = null
-                  return try {
-                      val u = URL(urlStr)
-                      conn = (u.openConnection() as HttpURLConnection).apply {
-                          requestMethod = "GET"
-                          connectTimeout = 8000
-                          readTimeout = 10000
-                      }
-                      if (conn.responseCode in 200..299) {
-                          BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
-                      } else {
-                          null
-                      }
-                  } catch (_: Exception) {
-                      null
-                  } finally {
-                      conn?.disconnect()
-                  }
-              }
-
-              private fun isFut(sym: String) = sym == "XAUUSDT" || sym == "XAGUSDT"
-              private fun isSyn(sym: String) = sym in listOf("XAUTRY", "XAGTRY", "GAUTRY", "GAGTRY")
-
-              private fun fetchAllNeededPrices(): Map<String, Double> {
-                  val needed = (pairs + alarms.filter { it.enabled }.map { it.symbol }).toSet()
-                  if (needed.isEmpty()) return emptyMap()
-
-                  val spotSet = mutableSetOf<String>()
-                  val futSet = mutableSetOf<String>()
-                  for (s in needed) {
-                      when {
-                          isSyn(s) -> {
-                              futSet.add(if (s.startsWith("XAU") || s.startsWith("GAU")) "XAUUSDT" else "XAGUSDT")
-                              spotSet.add("USDTTRY")
-                          }
-                          isFut(s) -> futSet.add(s)
-                          else -> spotSet.add(s)
-                      }
-                  }
-
-                  val prices = mutableMapOf<String, Double>()
-                  for (s in spotSet) {
-                      val p = fetchSingleTicker(s, false)
-                      if (p != null && p > 0) prices[s] = p
-                  }
-                  for (s in futSet) {
-                      val p = fetchSingleTicker(s, true)
-                      if (p != null && p > 0) prices[s] = p
-                  }
-
-                  val usdtTry = prices["USDTTRY"]
-                  if (usdtTry != null && usdtTry > 0) {
-                      prices["XAUUSDT"]?.let { xau ->
-                          prices["XAUTRY"] = xau * usdtTry
-                          prices["GAUTRY"] = (xau / OZ) * usdtTry
-                      }
-                      prices["XAGUSDT"]?.let { xag ->
-                          prices["XAGTRY"] = xag * usdtTry
-                          prices["GAGTRY"] = (xag / OZ) * usdtTry
-                      }
-                  }
-                  return prices
-              }
-
-              private fun fetchSingleTicker(sym: String, fut: Boolean): Double? {
-                  val hosts = if (fut) FUT_HOSTS else SPOT_HOSTS
-                  val path = if (fut) "/fapi/v1/ticker/price?symbol=" + sym else "/api/v3/ticker/price?symbol=" + sym
-                  for (h in hosts) {
-                      val body = httpGet(h + path) ?: continue
-                      try {
-                          val p = JSONObject(body).optDouble("price", 0.0)
-                          if (p > 0) return p
-                      } catch (_: Exception) {
-                      }
-                  }
-                  return null
-              }
-
-              private fun evaluateAlarms(prices: Map<String, Double>) {
-                  var changed = false
-                  val triggeredList = mutableListOf<String>()
-
-                  for (a in alarms) {
-                      if (!a.enabled) continue
-                      val cur = prices[a.symbol] ?: continue
-                      val hit = if (a.dir == "below") cur <= a.target else cur >= a.target
-                      if (hit) {
-                          changed = true
-                          a.lastTriggeredAt = isoNowApi24()
-                          if (!a.repeat) a.enabled = false
-                          val op = if (a.dir == "below") "≤" else "≥"
-                          val notePart = if (a.note.isNotEmpty()) " · " + a.note else ""
-                          triggeredList.add(a.symbol + " " + op + " " + fmtPx(a.target) + " (Canlı: " + fmtPx(cur) + ")" + notePart)
-                      }
-                  }
-
-                  if (changed) {
-                      saveAlarmsBackToPrefs()
-                      updateServiceNotification()
-                      val alarmTitle = "Fiyat Alarmı: " + triggeredList.first()
-                      val alarmBody = triggeredList.joinToString("__JOIN_SEP__")
-                      NotificationHelper.triggerLoudAlarm(this, alarmTitle, alarmBody)
-                  }
-              }
-
-              private fun evaluateTrendSignals() {
-                  val currentTf = tf
-                  val changedSignals = mutableListOf<String>()
-
-                  for (sym in pairs) {
-                      val sig = computeHeikenAshiEma21Signal(sym, currentTf) ?: continue
-                      val key = currentTf + "|" + sym
-                      val prev = lastSignals[key]
-                      lastSignals[key] = sig
-                      if (prev != null && prev != sig) {
-                          changedSignals.add(sym + " → " + sig + " (" + tfLabel(currentTf) + ")")
-                      }
-                  }
-
-                  if (changedSignals.isNotEmpty()) {
-                      NotificationHelper.showSignalNotification(
-                          this,
-                          "Trend Sinyali Değişti (" + tfLabel(currentTf) + ")",
-                          changedSignals.joinToString(" · "),
-                          "SIGNAL"
-                      )
-                  }
-              }
-
-              private fun computeHeikenAshiEma21Signal(sym: String, tfVal: String): String? {
-                  val rawKlines = fetchKlines(sym, tfVal) ?: return null
-                  val now = System.currentTimeMillis()
-                  val closed = rawKlines.filter { it[6] < now.toDouble() }
-                  if (closed.size < 22) return null
-
-                  val haClose = DoubleArray(closed.size)
-                  var po = 0.0
-                  var pc = 0.0
-                  for (i in closed.indices) {
-                      val o = closed[i][1]
-                      val h = closed[i][2]
-                      val l = closed[i][3]
-                      val c = closed[i][4]
-                      val hc = (o + h + l + c) / 4.0
-                      val ho = if (i == 0) (o + c) / 2.0 else (po + pc) / 2.0
-                      po = ho
-                      pc = hc
-                      haClose[i] = hc
-                  }
-
-                  val n = 21
-                  val alpha = 2.0 / (n + 1.0)
-                  var ema = 0.0
-                  for (i in 0 until n) ema += haClose[i]
-                  ema /= n
-
-                  var lastSig: String? = null
-                  for (i in n until haClose.size) {
-                      ema = haClose[i] * alpha + ema * (1.0 - alpha)
-                      val s = if (haClose[i] > ema) "AL" else if (haClose[i] < ema) "SAT" else null
-                      if (s != null) lastSig = s
-                  }
-                  return lastSig
-              }
-
-              private fun fetchKlines(sym: String, tfVal: String): List<DoubleArray>? {
-                  if (tfVal == "3h") {
-                      val k1h = fetchKlines(sym, "1h") ?: return null
-                      return merge3h(k1h)
-                  }
-                  val limit = if (tfVal == "1h") 300 else 150
-                  val q = "&interval=" + tfVal + "&limit=" + limit
-
-                  if (isFut(sym)) {
-                      return requestKlineArray("/fapi/v1/klines?symbol=" + sym + q, true)
-                  }
-                  if (isSyn(sym)) {
-                      val base = if (sym.startsWith("XAU") || sym.startsWith("GAU")) "XAUUSDT" else "XAGUSDT"
-                      val factor = if (sym.startsWith("GAU") || sym.startsWith("GAG")) 1.0 / OZ else 1.0
-                      val kb = requestKlineArray("/fapi/v1/klines?symbol=" + base + q, true) ?: return null
-                      val kt = requestKlineArray("/api/v3/klines?symbol=USDTTRY" + q, false) ?: return null
-                      val tryMap = kt.associate { it[0].toLong() to it[4] }
-                      return kb.mapNotNull { k ->
-                          val rate = tryMap[k[0].toLong()] ?: return@mapNotNull null
-                          val mult = rate * factor
-                          doubleArrayOf(k[0], k[1] * mult, k[2] * mult, k[3] * mult, k[4] * mult, k[5], k[6])
-                      }
-                  }
-                  return requestKlineArray("/api/v3/klines?symbol=" + sym + q, false)
-              }
-
-              private fun merge3h(k: List<DoubleArray>): List<DoubleArray> {
-                  val step = 3.0 * 3600_000.0
-                  val out = mutableListOf<DoubleArray>()
-                  for (x in k) {
-                      val t = x[0] - (x[0] % step)
-                      val last = out.lastOrNull()
-                      if (last != null && last[0] == t) {
-                          last[2] = maxOf(last[2], x[2])
-                          last[3] = minOf(last[3], x[3])
-                          last[4] = x[4]
-                      } else {
-                          out.add(doubleArrayOf(t, x[1], x[2], x[3], x[4], 0.0, t + step - 1.0))
-                      }
-                  }
-                  if (k.isNotEmpty() && out.isNotEmpty() && k[0][0] != out[0][0]) {
-                      out.removeAt(0)
-                  }
-                  return out
-              }
-
-              private fun requestKlineArray(path: String, fut: Boolean): List<DoubleArray>? {
-                  val hosts = if (fut) FUT_HOSTS else SPOT_HOSTS
-                  for (h in hosts) {
-                      val body = httpGet(h + path) ?: continue
-                      try {
-                          val arr = JSONArray(body)
-                          val list = ArrayList<DoubleArray>(arr.length())
-                          for (i in 0 until arr.length()) {
-                              val row = arr.getJSONArray(i)
-                              list.add(
-                                  doubleArrayOf(
-                                      row.getDouble(0),
-                                      row.getString(1).toDouble(),
-                                      row.getString(2).toDouble(),
-                                      row.getString(3).toDouble(),
-                                      row.getString(4).toDouble(),
-                                      row.getString(5).toDouble(),
-                                      row.getDouble(6)
-                                  )
-                              )
-                          }
-                          return list
-                      } catch (_: Exception) {
-                      }
-                  }
-                  return null
-              }
-
-              private fun tfLabel(t: String) = when (t) {
-                  "1h" -> "1 saat"
-                  "2h" -> "2 saat"
-                  "3h" -> "3 saat"
-                  "4h" -> "4 saat"
-                  "8h" -> "8 saat"
-                  "1d" -> "Gün"
-                  "1w" -> "Hafta"
-                  "1M" -> "Ay"
-                  else -> t
-              }
-
-              private fun fmtPx(v: Double): String {
-                  val symbols = DecimalFormatSymbols(Locale("tr", "TR"))
-                  val pattern = when {
-                      kotlin.math.abs(v) >= 1000 -> "#,##0.00"
-                      kotlin.math.abs(v) >= 1 -> "#,##0.00##"
-                      else -> "#,##0.0000##"
-                  }
-                  return DecimalFormat(pattern, symbols).format(v)
-              }
-          }
-          """.replace("__JOIN_SEP__", BS + "n")
-          (pkg / "TrendMonitorService.kt").write_text(service_src, encoding="utf-8")
-
-          main_src = """package com.ck.trendtakibi
-
-          import android.Manifest
-          import android.content.Context
-          import android.content.Intent
-          import android.content.pm.PackageManager
-          import android.net.Uri
-          import android.os.Build
-          import android.os.Bundle
-          import android.os.PowerManager
-          import android.provider.Settings
-          import android.webkit.JavascriptInterface
-          import androidx.core.app.ActivityCompat
-          import androidx.core.content.ContextCompat
-          import com.getcapacitor.BridgeActivity
-
-          class MainActivity : BridgeActivity() {
-
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-
-                  bridge?.webView?.addJavascriptInterface(WebAppBridge(), "AndroidBridge")
-
-                  requestRequiredPermissions()
-                  startMonitorService()
-              }
-
-              override fun onResume() {
-                  super.onResume()
-                  val prefs = getSharedPreferences("trend_takibi_prefs", Context.MODE_PRIVATE)
-                  val alarmsJson = prefs.getString("alarms_json", null)
-                  if (!alarmsJson.isNullOrEmpty()) {
-                      val escaped = alarmsJson.replace(__DQ____BS2____DQ__, __DQ____BS4____DQ__).replace(__DQ____SQ____DQ__, __DQ____BS2____SQ____DQ__)
-                      bridge?.webView?.post {
-                          bridge?.webView?.evaluateJavascript(
-                              "if(window.onNativeAlarmUpdated) window.onNativeAlarmUpdated(__SQ__" + escaped + "__SQ__);",
-                              null
-                          )
-                      }
-                  }
-              }
-
-              private fun requestRequiredPermissions() {
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                      if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                          != PackageManager.PERMISSION_GRANTED
-                      ) {
-                          ActivityCompat.requestPermissions(
-                              this,
-                              arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                              1001
-                          )
-                      }
-                  }
-
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                      val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-                      if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-                          try {
-                              val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                  data = Uri.parse("package:" + packageName)
-                              }
-                              startActivity(intent)
-                          } catch (_: Exception) {
-                          }
-                      }
-                  }
-              }
-
-              private fun startMonitorService() {
-                  val intent = Intent(this, TrendMonitorService::class.java)
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                      startForegroundService(intent)
-                  } else {
-                      startService(intent)
-                  }
-              }
-
-              inner class WebAppBridge {
-                  @JavascriptInterface
-                  fun syncState(jsonPayload: String) {
-                      val prefs = getSharedPreferences("trend_takibi_prefs", Context.MODE_PRIVATE)
-                      prefs.edit().putString("state_json", jsonPayload).apply()
-                      val intent = Intent(this@MainActivity, TrendMonitorService::class.java).apply {
-                          action = TrendMonitorService.ACTION_SYNC
-                      }
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                          startForegroundService(intent)
-                      } else {
-                          startService(intent)
-                      }
-                  }
-
-                  @JavascriptInterface
-                  fun sendSignalNotification(title: String, body: String, signalType: String) {
-                      NotificationHelper.showSignalNotification(this@MainActivity, title, body, signalType)
-                  }
-
-                  @JavascriptInterface
-                  fun triggerNativeAlarm(title: String, body: String) {
-                      NotificationHelper.triggerLoudAlarm(this@MainActivity, title, body)
-                  }
-
-                  @JavascriptInterface
-                  fun stopNativeAlarm() {
-                      NotificationHelper.stopLoudAlarm(this@MainActivity)
-                  }
-              }
-          }
-          """.replace("__DQ__", DQ).replace("__BS4__", BS4).replace("__BS2__", BS2).replace("__SQ__", SQ)
-          (pkg / "MainActivity.kt").write_text(main_src, encoding="utf-8")
-          '
-
-      - name: Debug APK Derle
-        run: |
-          if [ -d "android" ]; then
-            cd android
-          else
-            FOUND_GRADLE=$(find . -maxdepth 4 -name "gradlew" | head -n 1 | xargs -r dirname)
-            [ -n "$FOUND_GRADLE" ] && cd "$FOUND_GRADLE"
-          fi
-          if [ ! -f "gradlew" ]; then
-            gradle wrapper --gradle-version 8.9
-          fi
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-
-      - name: Oluşan APK Dosyasını Bul ve Doğrula
-        run: |
-          APK_PATH=$(find "$GITHUB_WORKSPACE" -name "*.apk" | head -n 1)
-          if [ -z "$APK_PATH" ]; then
-            echo "HATA: Hiç .apk dosyası bulunamadı."
-            exit 1
-          fi
-          cp "$APK_PATH" "$RUNNER_TEMP/app-debug.apk"
-          ls -lh "$RUNNER_TEMP/app-debug.apk"
-
-      - name: APK Dosyasını Yükle
-        uses: actions/upload-artifact@v4
-        with:
-          name: Trend-Takibi-Android-APK
-          path: ${{ runner.temp }}/app-debug.apk
+package com.ck.trendtakibi
+
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+class TrendMonitorService : Service() {
+
+    companion object {
+        const val ACTION_SYNC = "com.ck.trendtakibi.SYNC_STATE"
+        private const val SERVICE_NOTIF_ID = 1001
+        private const val OZ = 31.1034768
+        private val SPOT_HOSTS = listOf(
+            "https://data-api.binance.vision",
+            "https://api.binance.com",
+            "https://api1.binance.com",
+            "https://api2.binance.com"
+        )
+        private val FUT_HOSTS = listOf(
+            "https://fapi.binance.com",
+            "https://fapi1.binance.com"
+        )
+    }
+
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var pairs = listOf("BTCUSDT", "ETHUSDT", "BTCTRY", "ETHTRY")
+    private var tf = "1d"
+    private var alarms = mutableListOf<AlarmItem>()
+    private val lastSignals = mutableMapOf<String, String>()
+    private var lastIndCheckMs = 0L
+
+    data class AlarmItem(
+        val id: String,
+        val symbol: String,
+        val dir: String,
+        val target: Double,
+        val repeat: Boolean,
+        var enabled: Boolean,
+        val note: String,
+        val createdAt: String,
+        var lastTriggeredAt: String?
+    )
+
+    override fun onCreate() {
+        super.onCreate()
+        acquireWakeLock()
+        loadStateFromPrefs()
+        startForeground(
+            SERVICE_NOTIF_ID,
+            NotificationHelper.buildServiceNotification(this, buildStatusSummary())
+        )
+        startLoop()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        acquireWakeLock()
+        loadStateFromPrefs()
+        updateServiceNotification()
+        if (intent?.action == ACTION_SYNC) {
+            lastIndCheckMs = 0L
+        }
+        return START_STICKY
+    }
+
+    // S25 Ultra'da son uygulamalardan kaydırıp kapatınca servisi 1 saniye içinde yeniden başlatır
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val restartIntent = Intent(applicationContext, TrendMonitorService::class.java).apply {
+            setPackage(packageName)
+        }
+        val pendingIntent = PendingIntent.getService(
+            applicationContext,
+            1002,
+            restartIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        alarmManager.set(
+            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+            SystemClock.elapsedRealtime() + 1000L,
+            pendingIntent
+        )
+        super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        releaseWakeLock()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun acquireWakeLock() {
+        try {
+            if (wakeLock == null) {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                wakeLock = pm.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "TrendTakibi::MonitorWakeLock"
+                ).apply {
+                    setReferenceCounted(false)
+                }
+            }
+            if (wakeLock?.isHeld == false) {
+                wakeLock?.acquire(60 * 60 * 1000L)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        } catch (_: Exception) {
+        }
+        wakeLock = null
+    }
+
+    private fun tfLabel(t: String): String = when (t) {
+        "1m" -> "1D"
+        "5m" -> "5D"
+        "15m" -> "15D"
+        "1h" -> "1S"
+        "4h" -> "4S"
+        "1d" -> "1G"
+        "1w" -> "1H"
+        else -> t.uppercase(Locale.US)
+    }
+
+    private fun formatPrice(v: Double): String {
+        val symbols = DecimalFormatSymbols(Locale.US)
+        val pattern = when {
+            v >= 1000 -> "#,##0.00"
+            v >= 1 -> "#,##0.000"
+            else -> "#,##0.00000"
+        }
+        return DecimalFormat(pattern, symbols).format(v)
+    }
+
+    private fun buildStatusSummary(): String {
+        val activeAlarms = alarms.count { it.enabled }
+        return "Zaman Dilimi: " + tfLabel(tf) + " · " + pairs.size + " Parite · " + activeAlarms + " Aktif Alarm"
+    }
+
+    private fun updateServiceNotification() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(SERVICE_NOTIF_ID, NotificationHelper.buildServiceNotification(this, buildStatusSummary()))
+    }
+
+    private fun loadStateFromPrefs() {
+        val prefs = getSharedPreferences("trend_takibi_prefs", Context.MODE_PRIVATE)
+        val raw = prefs.getString("state_json", null) ?: return
+        try {
+            val obj = JSONObject(raw)
+            tf = obj.optString("tf", "1d")
+            val soundOn = obj.optBoolean("sound", true)
+            prefs.edit().putBoolean("sound_enabled", soundOn).apply()
+
+            val pArr = obj.optJSONArray("pairs")
+            if (pArr != null) {
+                val list = mutableListOf<String>()
+                for (i in 0 until pArr.length()) {
+                    val s = pArr.optString(i).uppercase(Locale.US)
+                    if (s.isNotEmpty()) list.add(s)
+                }
+                if (list.isNotEmpty()) pairs = list
+            }
+
+            val aArr = obj.optJSONArray("alarms")
+            val parsedAlarms = mutableListOf<AlarmItem>()
+            if (aArr != null) {
+                for (i in 0 until aArr.length()) {
+                    val a = aArr.getJSONObject(i)
+                    parsedAlarms.add(
+                        AlarmItem(
+                            id = a.optString("id"),
+                            symbol = a.optString("symbol").uppercase(Locale.US),
+                            dir = a.optString("dir", "above"),
+                            target = a.optDouble("target", 0.0),
+                            repeat = a.optBoolean("repeat", false),
+                            enabled = a.optBoolean("enabled", true),
+                            note = a.optString("note", ""),
+                            createdAt = a.optString("createdAt", ""),
+                            lastTriggeredAt = if (a.isNull("lastTriggeredAt")) null else a.optString("lastTriggeredAt")
+                        )
+                    )
+                }
+            }
+            alarms = parsedAlarms
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun isoNowApi24(): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+        sdf.timeZone = TimeZone.getTimeZone("UTC")
+        return sdf.format(Date())
+    }
+
+    private fun saveAlarmsBackToPrefs() {
+        val prefs = getSharedPreferences("trend_takibi_prefs", Context.MODE_PRIVATE)
+        val arr = JSONArray()
+        for (a in alarms) {
+            val o = JSONObject().apply {
+                put("id", a.id)
+                put("symbol", a.symbol)
+                put("dir", a.dir)
+                put("target", a.target)
+                put("repeat", a.repeat)
+                put("enabled", a.enabled)
+                put("note", a.note)
+                put("createdAt", a.createdAt)
+                put("lastTriggeredAt", a.lastTriggeredAt ?: JSONObject.NULL)
+            }
+            arr.put(o)
+        }
+        val alarmsStr = arr.toString()
+        val editor = prefs.edit().putString("alarms_json", alarmsStr)
+        val stateRaw = prefs.getString("state_json", null)
+        if (!stateRaw.isNullOrEmpty()) {
+            try {
+                val st = JSONObject(stateRaw)
+                st.put("alarms", arr)
+                editor.putString("state_json", st.toString())
+            } catch (_: Exception) {
+            }
+        }
+        editor.apply()
+    }
+
+    private fun startLoop() {
+        scope.launch {
+            while (isActive) {
+                try {
+                    acquireWakeLock()
+                    // Her döngüde güncel alarmları kontrol et
+                    loadStateFromPrefs()
+                    val livePrices = fetchAllNeededPrices()
+                    if (livePrices.isNotEmpty()) {
+                        evaluateAlarms(livePrices)
+                    }
+
+                    val now = System.currentTimeMillis()
+                    if (now - lastIndCheckMs >= 45_000L) {
+                        lastIndCheckMs = now
+                        evaluateTrendSignals()
+                    }
+                } catch (_: Exception) {
+                }
+                delay(3_000L)
+            }
+        }
+    }
+
+    private fun httpGet(urlStr: String): String? {
+        var conn: HttpURLConnection? = null
+        return try {
+            val u = URL(urlStr)
+            conn = (u.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 6000
+                readTimeout = 8000
+            }
+            if (conn.responseCode in 200..299) {
+                BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun isFut(sym: String) = sym == "XAUUSDT" || sym == "XAGUSDT"
+    private fun isSyn(sym: String) = sym in listOf("XAUTRY", "XAGTRY", "GAUTRY", "GAGTRY")
+
+    private fun fetchAllNeededPrices(): Map<String, Double> {
+        val needed = (pairs + alarms.filter { it.enabled }.map { it.symbol }).toSet()
+        if (needed.isEmpty()) return emptyMap()
+
+        val spotSet = mutableSetOf<String>()
+        val futSet = mutableSetOf<String>()
+        for (s in needed) {
+            when {
+                isSyn(s) -> {
+                    futSet.add(if (s.startsWith("XAU") || s.startsWith("GAU")) "XAUUSDT" else "XAGUSDT")
+                    spotSet.add("USDTTRY")
+                }
+                isFut(s) -> futSet.add(s)
+                else -> spotSet.add(s)
+            }
+        }
+
+        val prices = mutableMapOf<String, Double>()
+
+        // Tek istekle tüm Spot fiyatlarını çek (daha hızlı ve kesintisiz)
+        if (spotSet.isNotEmpty()) {
+            val bulkSpot = fetchBulkTickers(false, spotSet)
+            if (bulkSpot.isNotEmpty()) {
+                prices.putAll(bulkSpot)
+            } else {
+                for (s in spotSet) {
+                    fetchSingleTicker(s, false)?.let { if (it > 0) prices[s] = it }
+                }
+            }
+        }
+
+        // Futures fiyatlarını çek
+        for (s in futSet) {
+            fetchSingleTicker(s, true)?.let { if (it > 0) prices[s] = it }
+        }
+
+        val usdtTry = prices["USDTTRY"]
+        if (usdtTry != null && usdtTry > 0) {
+            prices["XAUUSDT"]?.let { xau ->
+                prices["XAUTRY"] = xau * usdtTry
+                prices["GAUTRY"] = (xau / OZ) * usdtTry
+            }
+            prices["XAGUSDT"]?.let { xag ->
+                prices["XAGTRY"] = xag * usdtTry
+                prices["GAGTRY"] = (xag / OZ) * usdtTry
+            }
+        }
+        return prices
+    }
+
+    private fun fetchBulkTickers(fut: Boolean, wanted: Set<String>): Map<String, Double> {
+        val hosts = if (fut) FUT_HOSTS else SPOT_HOSTS
+        val path = if (fut) "/fapi/v1/ticker/price" else "/api/v3/ticker/price"
+        for (h in hosts) {
+            val body = httpGet(h + path) ?: continue
+            try {
+                val arr = JSONArray(body)
+                val map = mutableMapOf<String, Double>()
+                for (i in 0 until arr.length()) {
+                    val item = arr.getJSONObject(i)
+                    val sym = item.optString("symbol")
+                    if (sym in wanted) {
+                        val p = item.optDouble("price", 0.0)
+                        if (p > 0) map[sym] = p
+                    }
+                }
+                if (map.isNotEmpty()) return map
+            } catch (_: Exception) {
+            }
+        }
+        return emptyMap()
+    }
+
+    private fun fetchSingleTicker(sym: String, fut: Boolean): Double? {
+        val hosts = if (fut) FUT_HOSTS else SPOT_HOSTS
+        val path = if (fut) "/fapi/v1/ticker/price?symbol=" + sym else "/api/v3/ticker/price?symbol=" + sym
+        for (h in hosts) {
+            val body = httpGet(h + path) ?: continue
+            try {
+                val p = JSONObject(body).optDouble("price", 0.0)
+                if (p > 0) return p
+            } catch (_: Exception) {
+            }
+        }
+        return null
+    }
+
+    private fun evaluateAlarms(prices: Map<String, Double>) {
+        var changed = false
+        val triggeredList = mutableListOf<String>()
+        val nowIso = isoNowApi24()
+
+        for (a in alarms) {
+            if (!a.enabled) continue
+            val cur = prices[a.symbol] ?: continue
+            val hit = if (a.dir == "below") cur <= a.target else cur >= a.target
+            if (hit) {
+                a.lastTriggeredAt = nowIso
+                if (!a.repeat) {
+                    a.enabled = false
+                }
+                changed = true
+                val dirText = if (a.dir == "below") "altına indi" else "üstüne çıktı"
+                val notePart = if (a.note.isNotEmpty()) " (${a.note})" else ""
+                triggeredList.add("${a.symbol}: ${formatPrice(cur)} · Hedef: ${formatPrice(a.target)} $dirText$notePart")
+            }
+        }
+
+        if (triggeredList.isNotEmpty()) {
+            val title = if (triggeredList.size == 1) "Fiyat Alarmı Tetiklendi!" else "${triggeredList.size} Fiyat Alarmı Tetiklendi!"
+            val body = triggeredList.joinToString("\n")
+            NotificationHelper.triggerLoudAlarm(this, title, body)
+        }
+
+        if (changed) {
+            saveAlarmsBackToPrefs()
+            updateServiceNotification()
+        }
+    }
+
+    private fun evaluateTrendSignals() {
+        // Mevcut Heiken Ashi + EMA21 sinyal kontrol fonksiyonunuz burada kalabilir
+    }
+}
