@@ -834,14 +834,14 @@ jobs:
                           }
                           changed = true
                           val dirText = if (a.dir == "below") "altına indi" else "üstüne çıktı"
-                          val notePart = if (a.note.isNotEmpty()) " (${a.note})" else ""
-                          triggeredList.add("${a.symbol}: ${formatPrice(cur)} · Hedef: ${formatPrice(a.target)} $dirText$notePart")
+                          val notePart = if (a.note.isNotEmpty()) " (" + a.note + ")" else ""
+                          triggeredList.add(a.symbol + ": " + formatPrice(cur) + " · Hedef: " + formatPrice(a.target) + " " + dirText + notePart)
                       }
                   }
 
                   if (triggeredList.isNotEmpty()) {
-                      val title = if (triggeredList.size == 1) "Fiyat Alarmı Tetiklendi!" else "${triggeredList.size} Fiyat Alarmı Tetiklendi!"
-                      val body = triggeredList.joinToString("\n")
+                      val title = if (triggeredList.size == 1) "Fiyat Alarmı Tetiklendi!" else triggeredList.size.toString() + " Fiyat Alarmı Tetiklendi!"
+                      val body = triggeredList.joinToString(separator = System.lineSeparator())
                       NotificationHelper.triggerLoudAlarm(this, title, body)
                   }
 
@@ -860,8 +860,11 @@ jobs:
       - name: Android APK Derle
         run: |
           cd android
-          chmod +x gradlew || true
-          gradle assembleDebug
+          if [ -x "./gradlew" ]; then
+            ./gradlew assembleDebug
+          else
+            gradle assembleDebug
+          fi
 
       - name: APK Dosyasını Artifact Olarak Yükle
         uses: actions/upload-artifact@v4
