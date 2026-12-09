@@ -1,12 +1,19 @@
+
+
+
+
+Not Like Fish
+
+
+trend-takibi
+
+Dışa aktar
+
 <!doctype html>
 <html lang="tr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0e1116">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Trend Takibi</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2064%2064%27%3E%3Crect%20width%3D%2764%27%20height%3D%2764%27%20rx%3D%2712%27%20fill%3D%27%23000%27/%3E%3Cg%20fill%3D%27%23ffd400%27%3E%3Cpath%20d%3D%27M6%2018h25v8h-8.5v22h-8V26H6z%27/%3E%3Cpath%20d%3D%27M33%2018h25v8h-8.5v22h-8V26H33z%27/%3E%3C/g%3E%3C/svg%3E">
 <style>
@@ -236,6 +243,7 @@ footer.app-footer{max-width:1400px;margin:12px auto 0;padding:20px 20px 36px;bor
 .fng .bar{position:relative;width:70px;height:6px;border-radius:99px;background:linear-gradient(90deg,#d12f3f,#f08a24,#e6c229,#8bbf3f,#0f8a4f)}
 .fng .bar i{position:absolute;top:-3px;width:4px;height:12px;margin-left:-2px;border-radius:2px;background:var(--ink)}
 .fng small{color:var(--muted);font-weight:600}
+/* Sıkı üst çubuk */
 header.top{gap:6px}
 header.top h1{font-size:18px;white-space:nowrap}
 header.top .spacer{flex:1 1 0;min-width:0}
@@ -249,6 +257,7 @@ header.top .fng b{font-size:15px}
 header.top .fng .bar{width:44px}
 @media (min-width:1101px){header.top{flex-wrap:nowrap}}
 @media (max-width:1280px){header.top .fng .bar{display:none}header.top .status{max-width:130px}}
+/* Boşluksuz, büyük menüler */
 header.top .spacer{display:none}
 header.top > .toggle,header.top > .btn,header.top > .fng{flex:1 1 auto;justify-content:center;height:42px;font-size:15px;padding:0 10px}
 header.top > .status{height:42px}
@@ -292,7 +301,7 @@ header.top h1{height:42px;display:inline-flex;align-items:center;gap:.28em;paddi
     <span class="spacer"></span>
     <label class="toggle" title="Trend Takibi zaman dilimi (Heiken Ashi · EMA21)">Trend: <select id="tf"><option value="1h">1 saat</option><option value="2h">2 saat</option><option value="3h">3 saat</option><option value="4h">4 saat</option><option value="8h">8 saat</option><option value="1d">Gün</option><option value="1w">Hafta</option><option value="1M">Ay</option></select><button class="btn small icon" data-a="refreshInd" title="Trend verisini şimdi güncelle" style="margin-left:2px">↻</button></label>
     <button class="btn" data-a="openAlarms" id="alarmMgrBtn" title="Tüm parite fiyat alarmlarını yönet">⏰ Alarmlar <span class="chip man" id="almBadge">0</span></button>
-    <label class="toggle" title="Sinyal, bildirim ve gür alarm seslerini aç/kapat"><input type="checkbox" id="soundToggle"> 🔔 Ses</label>
+    <label class="toggle" title="Sinyal ve gür alarm seslerini aç/kapat"><input type="checkbox" id="soundToggle"> 🔔 Ses</label>
     <label class="toggle" title="Kâr / zarar ve bakiye tutarlarını göster veya gizle"><input type="checkbox" id="pnlToggle"> K/Z &amp; Bakiye</label>
     <button class="btn" data-a="settings" title="Ayarlar ve yedekleme">⚙ Ayarlar</button>
     <button class="btn" data-a="theme" title="Tema (sistem / açık / koyu)">Tema</button>
@@ -325,7 +334,7 @@ header.top h1{height:42px;display:inline-flex;align-items:center;gap:.28em;paddi
   Ck tarafından 2026 yılında tasarlanmıştır satış vb. gibi ticari amaçlarla kullanılamaz.
 </footer>
 
-<!-- Parite Fiyat Alarmları -->
+<!-- Parite Fiyat Alarmları (İstediğiniz Kadar Alarm) -->
 <dialog id="alarmDlg">
   <div class="dlg-body">
     <h3 id="almDlgTitle">Fiyat Alarmları</h3>
@@ -371,7 +380,6 @@ header.top h1{height:42px;display:inline-flex;align-items:center;gap:.28em;paddi
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
         <button type="submit" class="btn primary">+ Alarm Ekle</button>
         <button type="button" class="btn small" data-a="testLoudAlarm">🔊 Gür Sesi Test Et</button>
-        <button type="button" class="btn small" data-a="reqNotifPerm">📲 Bildirim İzni</button>
       </div>
     </form>
 
@@ -527,7 +535,7 @@ header.top h1{height:42px;display:inline-flex;align-items:center;gap:.28em;paddi
       <div class="toolbar" style="margin:0">
         <button type="button" class="btn small danger" data-a="wipe">Tüm işlemleri sil</button>
       </div>
-      <div class="hint">Veriler yalnızca bu tarayıcıda / cihazda saklanır; hiçbir sunucuya gönderilmez. Düzenli olarak yedek almanız önerilir.</div>
+      <div class="hint">Veriler yalnızca bu tarayıcıda (bu bilgisayarda) saklanır; hiçbir sunucuya gönderilmez. Düzenli olarak yedek almanız önerilir.</div>
     </div>
     <div class="actions"><button type="submit" class="btn primary">Tamam</button></div>
   </form>
@@ -538,58 +546,6 @@ header.top h1{height:42px;display:inline-flex;align-items:center;gap:.28em;paddi
 
 <script>
 'use strict';
-/* ====================== PWA Manifest & Bildirim Yardımı ====================== */
-(function initManifest(){
-  try{
-    const iconSvg = encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0e1116"/><g fill="#f0b90b"><path d="M6 18h25v8h-8.5v22h-8V26H6z"/><path d="M33 18h25v8h-8.5v22h-8V26H33z"/></g></svg>`);
-    const manifest = {
-      name: 'Trend Takibi',
-      short_name: 'TrendTakibi',
-      start_url: './',
-      display: 'standalone',
-      background_color: '#0e1116',
-      theme_color: '#0e1116',
-      icons: [{src: `data:image/svg+xml,${iconSvg}`, sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable'}]
-    };
-    const blob = new Blob([JSON.stringify(manifest)], {type: 'application/manifest+json'});
-    const link = document.createElement('link');
-    link.rel = 'manifest';
-    link.href = URL.createObjectURL(blob);
-    document.head.appendChild(link);
-  }catch(_){}
-})();
-
-async function requestNotifPermission(){
-  if(!('Notification' in window)){
-    toast('Bu tarayıcı sistem bildirimlerini desteklemiyor');
-    return 'unsupported';
-  }
-  if(Notification.permission === 'granted'){
-    toast('Sistem bildirim izni zaten açık');
-    return 'granted';
-  }
-  try{
-    const res = await Notification.requestPermission();
-    toast(res === 'granted' ? 'Sistem bildirim izni verildi' : 'Bildirim izni verilmedi');
-    return res;
-  }catch(_){
-    toast('Bildirim izni alınamadı');
-    return 'denied';
-  }
-}
-
-function sendSystemNotification(title, body, tag){
-  try{
-    if(!('Notification' in window) || Notification.permission !== 'granted') return;
-    new Notification(title, {
-      body: body || '',
-      tag: tag || 'trend-takibi-alarm',
-      renotify: true,
-      silent: S.sound === false
-    });
-  }catch(_){}
-}
-
 /* ====================== Durum ====================== */
 const LS_KEY = 'kripto-takip-v1';
 const QUOTES = ['FDUSD','USDT','USDC','BUSD','TUSD','TRY','EUR','BTC','ETH','BNB'];
@@ -600,8 +556,8 @@ const DEFAULTS = () => ({
   txs: [], cash: [], fees: {tryMaker: 0.1, tryTaker: 0.2, othMaker: 0.1, othTaker: 0.1}, orderType: 'taker', mainCur: null, balances: {}, showPnl: true, sound: true, theme: 'auto', tab: 'dash', sort: 'desc'
 });
 let S = load();
-const prices = {};
-const prevLast = {};
+const prices = {};      // sym -> {last, open, high, low}
+const prevLast = {};    // flaş animasyonu için
 let txFilter = 'all';
 let editId = null;
 
@@ -613,7 +569,7 @@ function migrate(o){
   if(!Array.isArray(o.cash)) o.cash = [];
   if(!Array.isArray(o.hiddenPairs)) o.hiddenPairs = [];
   if(!Array.isArray(o.alarms)) o.alarms = [];
-  o.alarms = o.alarms.filter(a => a && typeof a.symbol === 'string' && Number(a.target) > 0).map(a => ({
+  o.alarms = o.alarms.filter(a => a && typeof a.symbol === 'string' && a.target > 0).map(a => ({
     id: String(a.id || (Date.now().toString(36) + Math.random().toString(36).slice(2,6))),
     symbol: a.symbol.toUpperCase(),
     dir: a.dir === 'below' ? 'below' : 'above',
@@ -656,6 +612,7 @@ function load(){
 let memOnly = false;
 function save(){
   try{ localStorage.setItem(LS_KEY, JSON.stringify(S)); }catch(e){ memOnly = true; }
+  syncAlarmsToCloud();
 }
 
 /* ====================== Yardımcılar ====================== */
@@ -771,6 +728,7 @@ function audioCtx(){
   return actx;
 }
 
+/* Kompresörlü + yüksek çıkışlı gür ses kanalı */
 function createLoudBus(ctx, peakGain){
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -10;
@@ -801,11 +759,13 @@ function bell(freq, t0, dur, vol){
   });
 }
 
+/* Gür çoklu siren + çift zil patlaması */
 function burstLoudAlarm(){
   const c = audioCtx(); if(!c) return;
   const t = c.currentTime + 0.01;
-  const bus = createLoudBus(c, 2.6);
+  const bus = createLoudBus(c, 2.6); // Yüksek çıkış kazancı
 
+  // 2 tur acil uyarı sireni (yükselen + alçalan çift dalga)
   for(let k = 0; k < 2; k++){
     const st = t + k * 0.48;
     const osc1 = c.createOscillator();
@@ -836,6 +796,7 @@ function burstLoudAlarm(){
     osc2.start(st); osc2.stop(st + 0.46);
   }
 
+  // Sonunda güçlü ikili zil vurusu
   [1046.5, 1567.98].forEach((freq, idx) => {
     const bt = t + 0.98 + idx * 0.16;
     [[1, 1], [2.76, 0.5], [5.4, 0.25]].forEach(([m, ratio]) => {
@@ -860,10 +821,10 @@ function stopLoudAlarm(){
 function startLoudAlarm(info){
   if(info) lastTriggeredInfo = info;
   showAlarmBanner();
-  if(navigator.vibrate){ try{ navigator.vibrate([400, 200, 400, 200, 600]); }catch(_){} }
   if(S.sound === false) return;
   stopLoudAlarm();
   burstLoudAlarm();
+  // Her 1.45 saniyede bir 12 saniye boyunca gür çalmaya devam eder (kapatılana veya süre dolana dek)
   alarmLoopTimer = setInterval(() => {
     if(S.sound === false){ stopLoudAlarm(); return; }
     burstLoudAlarm();
@@ -884,6 +845,7 @@ function hideAlarmBanner(){
   $('#alarmBanner')?.classList.remove('show');
 }
 
+/* AL: yükselen iki nota, SAT: alçalan iki nota */
 function playSignal(sig){
   if(!S.sound || !audioCtx()) return;
   const t = actx.currentTime + .02;
@@ -891,20 +853,16 @@ function playSignal(sig){
   bell(f1, t, 1.1, .35); bell(f2, t + .28, 1.6, .35);
 }
 function notifySignals(list){
-  if(!list.length) return;
-  const msg = list.map(x => baseOf(x.sym) + '/' + quoteOf(x.sym) + ' → ' + x.sig).join(' · ');
-  sendSystemNotification('Trend Sinyali', msg, 'trend-signal');
   if(!S.sound) return;
   playSignal(list[0].sig);
-  toast('🔔 ' + msg);
+  toast('🔔 ' + list.map(x => baseOf(x.sym) + '/' + quoteOf(x.sym) + ' → ' + x.sig).join(' · '));
 }
 document.addEventListener('click', () => audioCtx(), {once: true});
 
 /* ====================== Fiyat Alarmları Kontrolü ====================== */
 function checkAlarms(){
-  if(!Array.isArray(S.alarms) || !S.alarms.length){ updateAlarmBadge(); return; }
-  const nowMs = Date.now();
-  const nowIso = new Date(nowMs).toISOString();
+  if(!Array.isArray(S.alarms) || !S.alarms.length) return;
+  const nowIso = new Date().toISOString();
   const newlyHit = [];
   let changed = false;
 
@@ -914,9 +872,6 @@ function checkAlarms(){
     if(cur == null || !(cur > 0)) continue;
     const hit = a.dir === 'above' ? (cur >= a.target) : (cur <= a.target);
     if(hit){
-      // Sürekli alarmda fiyat aynı kalırsa saniyede bir spam yapmasın diye 10 sn cooldown
-      const lastMs = a.lastTriggeredAt ? Date.parse(a.lastTriggeredAt) : 0;
-      if(a.repeat && lastMs && (nowMs - lastMs < 10000)) continue;
       changed = true;
       a.lastTriggeredAt = nowIso;
       if(!a.repeat) a.enabled = false;
@@ -937,7 +892,6 @@ function checkAlarms(){
       title: `${first.alarm.symbol} hedef ${fmtPrice(first.alarm.target)} ${dirTxt}! (Canlı: ${fmtPrice(first.price)})`,
       sub: allDesc
     };
-    sendSystemNotification('Fiyat Alarmı Tetiklendi!', allDesc, 'price-alarm');
     startLoudAlarm(lastTriggeredInfo);
     toast('🚨 Alarm: ' + allDesc);
     if($('#alarmDlg')?.open) renderAlarmModalList();
@@ -958,7 +912,7 @@ function updateAlarmBadge(){
 const REST = ['https://data-api.binance.vision','https://api.binance.com','https://api-gcp.binance.com','https://api1.binance.com','https://api2.binance.com','https://api3.binance.com','https://api4.binance.com'];
 let restHost = 0, lastErr = '';
 const WSH  = ['wss://data-stream.binance.vision','wss://stream.binance.com:9443','wss://stream.binance.com:443'];
-let fws = null, fwsIdx = 0, fwsOpen = false;
+let lastFutTick = 0, lastSpotTick = 0, fws = null, fwsIdx = 0, fwsOpen = false;
 const FWSH = ['wss://fstream.binance.com','wss://fstream.binance.com:443'];
 let ws = null, wsIdx = 0, wsOpen = false, lastTick = 0, restOk = false, renderQueued = false;
 
@@ -970,7 +924,7 @@ async function rget(path, fut){
   for(let k = 0; k < H.length; k++){
     const idx = (start + k) % H.length, h = H[idx];
     try{
-      const r = await fetch(h + path, {cache: 'no-store'});
+      const r = await fetch(h + path);
       if(r.status === 400){ const e = new Error('invalid'); e.invalid = true; throw e; }
       if(!r.ok) throw new Error('HTTP ' + r.status);
       if(fut) frestHost = idx; else restHost = idx;
@@ -1004,6 +958,7 @@ function computeSyn(){
     prices[s] = {last, open: d.open * f * t.open, high: Math.max(last, d.high * f * t.last), low: Math.min(last, d.low * f * t.last)};
   });
 }
+/* Binance 3 saatlik mum vermiyor: 1 saatlik mumlar UTC 00:00'dan itibaren üçerli birleştirilir */
 function merge3h(k){
   const step = 3 * 3600e3, out = [];
   k.forEach(x => {
@@ -1011,7 +966,7 @@ function merge3h(k){
     if(c && c[0] === t){ c[2] = Math.max(c[2], +x[2]); c[3] = Math.min(c[3], +x[3]); c[4] = +x[4]; }
     else out.push([t, +x[1], +x[2], +x[3], +x[4], 0, t + step - 1]);
   });
-  if(k.length && out.length && k[0][0] !== out[0][0]) out.shift();
+  if(k.length && out.length && k[0][0] !== out[0][0]) out.shift();   // baştaki eksik mum
   return out;
 }
 async function getKlines(sym, tf){
@@ -1031,6 +986,7 @@ function setPrice(sym, last, open, high, low){
   prevLast[sym] = prices[sym] ? prices[sym].last : null;
   prices[sym] = {last, open, high, low};
   lastTick = Date.now();
+  if(isFut(sym)) lastFutTick = lastTick; else lastSpotTick = lastTick;
   if(sym === 'USDTTRY' || isFut(sym)) computeSyn();
   checkAlarms();
 }
@@ -1105,8 +1061,8 @@ function queueRender(){
 function renderStatus(){
   const el = $('#status'), dot = $('i', el), txt = $('span', el);
   const fresh = Date.now() - lastTick < 12000;
-  if((wsOpen && fresh) || (wsOpen && lastTick === 0)){ dot.className = 'dot live'; txt.textContent = 'Canlı · Binance'; }
-  else if(restOk && fresh){ dot.className = 'dot rest'; txt.textContent = 'Binance · 1,5 sn\'de bir yenileniyor'; }
+  if(wsOpen && fresh || (wsOpen && lastTick === 0)){ dot.className = 'dot live'; txt.textContent = 'Canlı · Binance'; }
+  else if(restOk && fresh){ dot.className = 'dot rest'; txt.textContent = 'Binance · 3 sn\'de bir yenileniyor'; }
   else if(lastTick){ dot.className = 'dot off'; txt.textContent = 'Bağlantı yok · son veri ' + new Date(lastTick).toLocaleTimeString('tr-TR'); }
   else { dot.className = 'dot off'; txt.textContent = 'Binance\'e ulaşılamıyor · ayrıntı için tıklayın'; }
   el.style.cursor = 'pointer'; el.title = 'Bağlantı tanılama için tıklayın';
@@ -1207,14 +1163,14 @@ function haBlock(sym){
 function restartFeeds(){ pollRest(); connectWS(); pollInd(); }
 
 async function diagnose(){
-  const out = ['Sayfa adresi: ' + location.protocol + '//' + (location.host || '(yerel dosya)'), 'İnternet: ' + (navigator.onLine ? 'var' : 'YOK'), 'Bildirim izni: ' + ('Notification' in window ? Notification.permission : 'desteklenmiyor'), ''];
+  const out = ['Sayfa adresi: ' + location.protocol + '//' + (location.host || '(yerel dosya)'), 'İnternet: ' + (navigator.onLine ? 'var' : 'YOK'), ''];
   for(const h of REST){
     const t0 = performance.now();
-    try{ const r = await fetch(h + '/api/v3/ticker/price?symbol=BTCUSDT', {cache: 'no-store'}); out.push(h.replace('https://','') + ' → HTTP ' + r.status + (r.status === 451 ? ' (bölge engeli)' : '') + ' · ' + Math.round(performance.now() - t0) + ' ms'); }
+    try{ const r = await fetch(h + '/api/v3/ticker/price?symbol=BTCUSDT'); out.push(h.replace('https://','') + ' → HTTP ' + r.status + (r.status === 451 ? ' (bölge engeli)' : '') + ' · ' + Math.round(performance.now() - t0) + ' ms'); }
     catch(e){ out.push(h.replace('https://','') + ' → ERİŞİLEMEDİ (' + (e.message || e) + ')'); }
   }
   out.push('', 'WebSocket: ' + (wsOpen ? 'bağlı' : 'bağlı değil'));
-  out.push('', 'Samsung S25 Ultra notu: Tarayıcı/PWA ayarlarından Bildirimlere izin verin ve Pil ayarlarında tarayıcıyı "Kısıtlanmamış" yapın.');
+  out.push('', 'Hepsi "ERİŞİLEMEDİ" ise: VPN/antivirüs/DNS veya ağ engelini kontrol edin (Binance bazı servis sağlayıcılarda kısıtlı olabilir), dosyayı doğrudan Chrome/Edge/Firefox ile açtığınızdan emin olun.');
   alert(out.join('\n'));
 }
 $('#status').addEventListener('click', diagnose);
@@ -1779,6 +1735,7 @@ $('#setForm').addEventListener('submit', () => { S.mainCur = $('#mainCur').value
 
 /* ====================== Bakiye yatır / çek ====================== */
 let cashThenTx = false, cashEditId = null;
+/* düzenlenen hareket hariç kullanılabilir nakit */
 function cashAvail(cur){
   const m = S.cash.find(x => x.id === cashEditId);
   return cashOf(cur) - (m && m.cur === cur ? (m.type === 'wd' ? -m.amount : m.amount) : 0);
@@ -1871,6 +1828,7 @@ function importCsvText(text){
     S.txs.push(rec); added++;
   });
   syncPairsFromTxs(); save(); render(); restartFeeds();
+pullAlarmsFromCloud();
   toast(`${added} işlem eklendi` + (skipped ? `, ${skipped} satır atlandı` : ''));
 }
 function syncPairsFromTxs(){
@@ -1893,12 +1851,11 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]'); if(!b) return;
   const a = b.dataset.a;
   switch(a){
-    case 'reqNotifPerm': requestNotifPermission(); break;
     case 'openAlarms': openAlarmModal(); break;
     case 'openPairAlarm': openAlarmModal(b.dataset.sym); break;
     case 'toggleAlarm': {
       const item = S.alarms.find(x => x.id === b.dataset.id);
-      if(item){ item.enabled = !item.enabled; item.lastTriggeredAt = null; save(); checkAlarms(); render(); renderAlarmModalList(); }
+      if(item){ item.enabled = !item.enabled; save(); checkAlarms(); render(); renderAlarmModalList(); }
       break;
     }
     case 'delAlarm': {
@@ -2027,6 +1984,8 @@ const LQ_COINS = ['BTC','ETH','SOL','BNB','XRP'];
 const LQ = {coin: 'BTC', map: {}, events: [], ws: null, open: false, busy: false};
 const lqUsd = v => v >= 1e9 ? nf(v / 1e9, 2, 2) + ' Mr $' : v >= 1e6 ? nf(v / 1e6, 2, 2) + ' Mn $' : nf(v / 1e3, 1, 1) + ' bin $';
 
+/* Tahmin: açık pozisyonun arttığı saatlerde açılan işlemler, varsayılan kaldıraçlarla dağıtılır.
+   Fiyatın sonradan ulaştığı seviyeler listeden düşer. */
 function lqEstimate(kl, oi){
   const levs = [[10,.35],[25,.30],[50,.20],[100,.15]], mmr = .004;
   const oiAt = new Map(oi.map(o => [Math.floor(o.timestamp / 3600000), +o.sumOpenInterestValue]));
@@ -2066,24 +2025,24 @@ async function lqLoad(){
 }
 function lqConnect(){
   if(LQ.ws) return;
-  let sock;
-  try{ sock = new WebSocket('wss://fstream.binance.com/market/stream?streams=!forceOrder@arr'); }catch(e){ return; }
-  LQ.ws = sock;
-  sock.onopen = () => { if(LQ.ws === sock){ LQ.open = true; if(S.tab === 'liq') queueRender(); } };
-  sock.onmessage = ev => {
-    if(LQ.ws !== sock) return;
+  let ws;
+  try{ ws = new WebSocket('wss://fstream.binance.com/market/stream?streams=!forceOrder@arr'); }catch(e){ return; }
+  LQ.ws = ws;
+  ws.onopen = () => { LQ.open = true; if(S.tab === 'liq') queueRender(); };
+  ws.onmessage = ev => {
     try{
       const o = JSON.parse(ev.data).data.o;
       const coin = LQ_COINS.find(c => o.s === c + 'USDT');
       if(!coin) return;
       const price = +o.ap || +o.p, usd = price * +o.q;
+      /* SELL emri = long pozisyon likide oldu */
       LQ.events.unshift({coin, long: o.S === 'SELL', price, usd, t: o.T});
       const dayAgo = Date.now() - 86400000;
       LQ.events = LQ.events.filter(x => x.t > dayAgo).slice(0, 5000);
       if(S.tab === 'liq') queueRender();
     }catch(e){}
   };
-  sock.onclose = () => { if(LQ.ws === sock){ LQ.ws = null; LQ.open = false; if(S.tab === 'liq') queueRender(); setTimeout(lqConnect, 5000); } };
+  ws.onclose = () => { LQ.ws = null; LQ.open = false; if(S.tab === 'liq') queueRender(); setTimeout(lqConnect, 5000); };
 }
 function lqRows(m, price){
   const step = price * .01, n = 12;
@@ -2124,13 +2083,75 @@ document.addEventListener('click', e => {
 setInterval(() => { if(S.tab === 'liq' && !document.hidden) lqLoad(); }, 60000);
 lqConnect();
 
+
+/* ====================== Cloudflare Arka Plan Alarm Senkronizasyonu ====================== */
+const CLOUD_ALARM_URL = 'https://trend-alarm-worker.cpostakutusu.workers.dev';
+const CLOUD_ALARM_TOKEN = 'trend-2026-gizli';
+let cloudSyncTimer = null;
+
+function syncAlarmsToCloud(){
+  clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = setTimeout(async () => {
+    try{
+      const payload = (S.alarms || []).map(a => ({
+        id: a.id,
+        symbol: a.symbol,
+        dir: a.dir,
+        target: Number(a.target),
+        repeat: !!a.repeat,
+        enabled: a.enabled !== false,
+        note: a.note || '',
+        createdAt: a.createdAt || new Date().toISOString(),
+        lastTriggeredAt: a.lastTriggeredAt || null
+      }));
+      await fetch(CLOUD_ALARM_URL + '/sync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + CLOUD_ALARM_TOKEN
+        },
+        body: JSON.stringify({ alarms: payload })
+      });
+    }catch(e){}
+  }, 350);
+}
+
+async function pullAlarmsFromCloud(){
+  try{
+    const res = await fetch(CLOUD_ALARM_URL + '/sync', {
+      headers: { 'Authorization': 'Bearer ' + CLOUD_ALARM_TOKEN }
+    });
+    if(!res.ok) return;
+    const data = await res.json();
+    if(!data || !data.ok || !Array.isArray(data.alarms)) return;
+
+    const cloudMap = new Map(data.alarms.map(x => [x.id, x]));
+    let changed = false;
+    for(const a of (S.alarms || [])){
+      const ca = cloudMap.get(a.id);
+      if(ca){
+        if(!ca.repeat && ca.enabled === false && a.enabled !== false){
+          a.enabled = false;
+          a.lastTriggeredAt = ca.lastTriggeredAt || a.lastTriggeredAt;
+          changed = true;
+        }
+      }
+    }
+    if(changed){
+      try{ localStorage.setItem(LS_KEY, JSON.stringify(S)); }catch(_){}
+      render();
+      if($('#alarmDlg')?.open) renderAlarmModalList();
+    }
+  }catch(e){}
+}
+
 /* ====================== Başlat ====================== */
 try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
 applyTheme();
 syncPairsFromTxs();
 render();
 restartFeeds();
-let spotBusy = false, futBusy = false;
+let spotBusy = false, futBusy = false;   // önceki istek bitmeden yenisi gönderilmez
 setInterval(() => {
   const pl = feedPlan();
   if(pl.spot.length && !spotBusy){ spotBusy = true; pollSpot().finally(() => { spotBusy = false; }); }
@@ -2139,14 +2160,7 @@ setInterval(() => {
   renderStatus();
 }, 1500);
 setInterval(pollInd, 60 * 1000);
-document.addEventListener('visibilitychange', () => {
-  if(!document.hidden){
-    pollRest();
-    if(!wsOpen || !fwsOpen) connectWS();
-    pollInd();
-    checkAlarms();
-  }
-});
+document.addEventListener('visibilitychange', () => { if(!document.hidden){ pollRest(); if(!wsOpen || !fwsOpen) connectWS(); checkAlarms(); pullAlarmsFromCloud(); } });
 </script>
 </body>
 </html>
